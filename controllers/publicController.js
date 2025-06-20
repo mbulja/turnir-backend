@@ -1,0 +1,310 @@
+const Teams = require('../models/teamsModel');
+
+exports.getTeams = async (req, res) => {
+  const { category_id } = req.query;
+
+  if (!category_id) {
+    return res.status(400).json({ error: 'category_id je obavezan parametar.' });
+  }
+
+  try {
+    const teams = await Teams.getTeamsByCategory(category_id);
+    res.json(teams);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju ekipa.' });
+  }
+};
+
+const Players = require('../models/playersModel');
+
+exports.getPlayersByTeam = async (req, res) => {
+  const { team_id } = req.params;
+
+  try {
+    const players = await Players.getPlayersByTeam(team_id);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju igrača.' });
+  }
+};
+
+const Goals = require('../models/goalsModel');
+
+exports.getGoalsByMatch = async (req, res) => {
+  const { match_id } = req.query;
+
+  if (!match_id) {
+    return res.status(400).json({ error: 'match_id je obavezan parametar.' });
+  }
+
+  try {
+    const goals = await Goals.getGoalsByMatch(match_id);
+    res.json(goals);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju golova.' });
+  }
+};
+
+exports.getTopScorers = async (req, res) => {
+  try {
+    const scorers = await Goals.getTopScorers();
+    res.json(scorers);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju strijelaca.' });
+  }
+};
+
+const Cards = require('../models/cardsModel');
+
+exports.getCardsByMatch = async (req, res) => {
+  const matchId = req.query.match_id;
+
+  if (!matchId) {
+    return res.status(400).json({ error: 'Nedostaje match_id parametar.' });
+  }
+
+  try {
+    const cards = await Cards.getCardsByMatch(matchId);
+    res.json(cards);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju kartona.' });
+  }
+};
+
+const Matches = require('../models/matchesModel');
+
+exports.getMatches = async (req, res) => {
+  const { date, status } = req.query;
+
+  try {
+    if (!date && !status) {
+      // Ako nema filtera, vraćamo sve utakmice (ili prema postojećoj logici)
+      const matches = await Matches.getAllMatches();
+      return res.json(matches);
+    }
+
+    // Ako postoje filteri, pripremi ih
+    let statuses = [];
+    if (status) {
+      statuses = status.split(',').map(s => s.trim());
+    }
+    const matches = await Matches.getMatchesByDateAndStatus(date, status);
+    res.json(matches);
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju utakmica.' });
+  }
+};
+
+
+exports.getMatchDetails = async (req, res) => {
+  const matchId = req.params.id;
+
+  try {
+    const match = await Matches.getMatchById(matchId);
+    res.json(match);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju utakmice.' });
+  }
+};
+
+exports.getMatchesByTournament = async (req, res) => {
+  try {
+    const { year, category_id } = req.query;
+    if (!year) {
+      return res.status(400).json({ error: "Parametar 'year' je obavezan." });
+    }
+
+    const matches = await Matches.getMatchesByTournament(year, category_id || null);
+    res.json(matches);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Greška pri dohvaćanju utakmica." });
+  }
+};
+
+exports.getPlayersByTeam = async (req, res) => {
+  const { team_id } = req.params;
+
+  try {
+    const players = await Players.getPlayersByTeam(team_id);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju igrača.' });
+  }
+};
+
+exports.searchPlayers = async (req, res) => {
+  const { team_id, query } = req.query;
+
+  if (!team_id || !query) {
+    return res.status(400).json({ error: 'team_id i query su obavezni parametri.' });
+  }
+
+  try {
+    const players = await Players.searchPlayersByName(team_id, query);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri pretraživanju igrača.' });
+  }
+};
+
+exports.getMatchFullDetails = async (req, res) => {
+  const matchId = req.params.id;
+
+  try {
+    const details = await Matches.getMatchFullDetails(matchId);
+    if (!details) {
+      return res.status(404).json({ error: 'Utakmica nije pronađena.' });
+    }
+    res.json(details);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju detalja utakmice.' });
+  }
+};
+
+exports.getTopScorersByCategory = async (req, res) => {
+  const categoryId = req.params.category_id;
+
+  if (!categoryId) {
+    return res.status(400).json({ error: 'category_id je obavezan parametar.' });
+  }
+
+  try {
+    const scorers = await Goals.getTopScorersByCategory(categoryId);
+    res.json(scorers);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju najboljih strijelaca.' });
+  }
+};
+
+exports.getPlayedMatchesForTeam = async (req, res) => {
+  const teamId = req.params.team_id;
+  try {
+    const matches = await Matches.getPlayedMatchesForTeam(teamId);
+    res.json(matches);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju odigranih utakmica.' });
+  }
+};
+
+exports.getNextMatchForTeam = async (req, res) => {
+  const teamId = req.params.team_id;
+  try {
+    const match = await Matches.getNextMatchForTeam(teamId);
+    res.json(match);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju iduće utakmice.' });
+  }
+};
+
+exports.getTeamStatistics = async (req, res) => {
+  const teamId = req.params.team_id;
+
+  try {
+    const stats = await Teams.getTeamStatistics(teamId);
+    res.json(stats);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju statistike tima.' });
+  }
+};
+
+const Sponsors = require('../models/sponsorsModel');
+
+exports.getSponsors = async (req, res) => {
+  try {
+    const sponsors = await Sponsors.getAllSponsors();
+    res.json(sponsors);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju sponzora.' });
+  }
+};
+
+const Categories = require('../models/categoriesModel');
+
+exports.getCategories = async (req, res) => {
+  try {
+    const categories = await Categories.getAllCategories();
+    res.json(categories);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju kategorija.' });
+  }
+};
+
+//const Brackets = require('../models/bracketsModel');
+exports.getBracket = async (req, res) => {
+  const categoryId = req.params.categoryId;
+  try {
+    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 ORDER BY created_at DESC LIMIT 1';
+    const result = await pool.query(query, [categoryId]);
+    
+    if (result.rows.length === 0) {
+      return res.json({ bracket_data: [] });
+    }
+    
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error('Error fetching bracket:', err);
+    res.status(500).json({ error: 'Failed to fetch bracket' });
+  }
+};
+exports.getMatchesByCategory = async (req, res) => {
+  const categoryId = req.params.category_id;
+
+  if (!categoryId) {
+    return res.status(400).json({ error: 'category_id je obavezan parametar.' });
+  }
+
+  try {
+    const matches = await Matches.getMatchesByCategoryGroupedByRounds(categoryId);
+    
+    // Group matches by round
+    const groupedMatches = matches.reduce((acc, match) => {
+      const roundName = match.round_name;
+      if (!acc[roundName]) {
+        acc[roundName] = [];
+      }
+      acc[roundName].push(match);
+      return acc;
+    }, {});
+
+    res.json({
+      category_id: categoryId,
+      category_name: matches[0]?.category_name || 'Unknown',
+      rounds: groupedMatches
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju utakmica po kategoriji.' });
+  }
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+

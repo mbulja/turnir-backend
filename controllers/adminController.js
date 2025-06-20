@@ -1,0 +1,977 @@
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
+const pool = require('../db'); // ovo ti je connection na bazu
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+
+// Configure multer for file uploads
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    // Default to a general uploads folder, we'll organize later
+    const uploadPath = path.join(__dirname, '../public/uploads');
+    
+    // Create folder if it doesn't exist
+    if (!fs.existsSync(uploadPath)) {
+      fs.mkdirSync(uploadPath, { recursive: true });
+    }
+    
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    // Generate unique filename
+    const uniqueName = Date.now() + '-' + Math.round(Math.random() * 1E9) + path.extname(file.originalname);
+    cb(null, uniqueName);
+  }
+});
+
+
+const upload = multer({ 
+  storage: storage,
+  fileFilter: (req, file, cb) => {
+    // Only allow images
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only image files are allowed!'), false);
+    }
+  },
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+});
+
+
+
+
+const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
+
+const Matches = require('../models/matchesModel');
+const Goals = require('../models/goalsModel');
+
+
+exports.addGoal = async (req, res) => {
+  const { match_id, player_id, goal_minute } = req.body;
+
+  if (!match_id || !player_id || !goal_minute) {
+    return res.status(400).json({ error: 'Sva polja su obavezna.' });
+  }
+
+  try {
+    const newGoal = await Goals.insertGoal(match_id, player_id, goal_minute);
+    
+    // Always update match scores after adding a goal
+    await Matches.updateMatchScores(match_id);
+    
+    res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
+  } catch (err) {
+    console.error("❌ Greška:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+
+const Cards = require('../models/cardsModel');
+
+exports.addCard = async (req, res) => {
+  const { match_id, player_id, card_type_id, minute } = req.body;
+
+  if (!match_id || !player_id || !card_type_id || !minute) {
+    return res.status(400).json({ error: 'Sva polja su obavezna.' });
+  }
+
+  try {
+    const newCard = await Cards.insertCard(match_id, player_id, card_type_id, minute);
+    res.status(201).json({ message: 'Karton uspješno dodan.', card: newCard });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju kartona.' });
+  }
+};
+
+
+
+exports.addMatch = async (req, res) => {
+    console.log('req.body:', req.body);
+  const { match_date, match_time, round_id, year, team1_id, team2_id, category_id } = req.body;
+
+  if (!match_date || !match_time || !round_id || !year || !team1_id || !team2_id ||  !category_id) {
+    return res.status(400).json({ error: 'Sva polja su obavezna.' });
+  }
+
+  try {
+    const newMatch = await Matches.insertMatch(match_date, match_time, round_id, year, team1_id, team2_id, category_id);
+    res.status(201).json({ message: 'Utakmica dodana.', match: newMatch });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju utakmice.' });
+  }
+};
+
+const Players = require('../models/playersModel');
+
+exports.addPlayer = async (req, res) => {
+  const { first_name, last_name, birth_date, team_id } = req.body;
+
+  if (!first_name || !last_name || !birth_date || !team_id) {
+    return res.status(400).json({ error: 'Sva polja su obavezna.' });
+  }
+
+  try {
+    const newPlayer = await Players.insertPlayer(first_name, last_name, birth_date, team_id);
+    res.status(201).json({ message: 'Igrač uspješno dodan.', player: newPlayer });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.getAllMatchesAdmin = async (req, res) => {
+  try {
+    const matches = await Matches.getAllMatchesWithTeams();
+    res.json(matches);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju utakmica za admina.' });
+  }
+};
+
+exports.endMatch = async (req, res) => {
+  const matchId = req.params.id;
+
+  try {
+    const result = await Matches.finalizeMatch(matchId);
+    res.status(200).json({ message: 'Utakmica je završena.', result });
+  } catch (err) {
+    console.error("❌ Greška pri završavanju utakmice:", err);
+    res.status(500).json({ error: 'Greška pri završetku utakmice.' });
+  }
+};
+const MatchPlayers = require('../models/matchPlayersModel');
+
+exports.getPlayersByMatch = async (req, res) => {
+  const matchId = req.params.match_id;
+
+  try {
+    const players = await MatchPlayers.getPlayersByMatch(matchId);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju igrača iz postave.' });
+  }
+};
+
+
+exports.addPlayerToMatch = async (req, res) => {
+  const { match_id, player_id } = req.body;
+
+  if (!match_id || !player_id) {
+    return res.status(400).json({ error: 'match_id i player_id su obavezni.' });
+  }
+
+  try {
+    const added = await MatchPlayers.addPlayerToMatch(match_id, player_id);
+    res.status(201).json({ message: 'Igrač dodan u postavu.', player: added });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju igrača u postavu.' });
+  }
+};
+
+exports.removePlayerFromMatch = async (req, res) => {
+  const { match_player_id } = req.params;
+
+  try {
+    const removed = await MatchPlayers.removePlayerFromMatch(match_player_id);
+    if (!removed) return res.status(404).json({ error: 'Igrač nije pronađen u postavi.' });
+    res.json({ message: 'Igrač uklonjen iz postave.', player: removed });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri uklanjanju igrača iz postave.' });
+  }
+};
+
+exports.updatePlayer = async (req, res) => {
+  const playerId = req.params.id;
+  const { first_name, last_name, birth_date, team_id } = req.body;
+
+  try {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Update player basic info
+      const result = await client.query(
+        'UPDATE players SET first_name = $1, last_name = $2, birth_date = $3 WHERE player_id = $4 RETURNING *',
+        [first_name, last_name, birth_date, playerId]
+      );
+
+      if (result.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Player not found' });
+      }
+
+      // Update team association if provided
+      if (team_id) {
+        // Remove old team association
+        await client.query('DELETE FROM player_teams WHERE player_id = $1', [playerId]);
+        
+        // Add new team association
+        await client.query(
+          'INSERT INTO player_teams (player_id, team_id) VALUES ($1, $2)',
+          [playerId, team_id]
+        );
+      }
+
+      await client.query('COMMIT');
+      res.json({ message: 'Player updated successfully', player: result.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update player' });
+  }
+};
+
+exports.deletePlayer = async (req, res) => {
+  const playerId = req.params.id;
+
+  try {
+    const client = await pool.connect();
+    
+    try {
+      await client.query('BEGIN');
+
+      // Delete related data first (in correct order)
+      await client.query('DELETE FROM goals WHERE player_id = $1', [playerId]);
+      await client.query('DELETE FROM cards WHERE player_id = $1', [playerId]);
+      await client.query('DELETE FROM match_players WHERE player_id = $1', [playerId]);
+      await client.query('DELETE FROM player_teams WHERE player_id = $1', [playerId]);
+
+      // Delete the player
+      const result = await client.query(
+        'DELETE FROM players WHERE player_id = $1 RETURNING *',
+        [playerId]
+      );
+
+      if (result.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Player not found' });
+      }
+
+      await client.query('COMMIT');
+      res.json({ message: 'Player deleted successfully', player: result.rows[0] });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete player' });
+  }
+};
+
+exports.changeMatchStatus = async (req, res) => {
+  const matchId = req.params.id;
+  const { status } = req.body;
+
+  const validStatuses = ['zakazana', 'uživo', 'odigrano'];
+
+  if (!validStatuses.includes(status)) {
+    return res.status(400).json({ error: 'Nevažeći status utakmice.' });
+  }
+
+  try {
+    const updatedMatch = await Matches.updateMatchStatus(matchId, status);
+    if (!updatedMatch) {
+      return res.status(404).json({ error: 'Utakmica nije pronađena.' });
+    }
+
+    // Ako je status promijenjen u 'uživo' ili 'odigrano', ažuriraj i rezultate utakmice
+    if (status === 'uživo' || status === 'odigrano') {
+      await Matches.updateMatchScores(matchId);
+    }
+
+    res.json({ message: 'Status utakmice ažuriran.', match: updatedMatch });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju statusa utakmice.' });
+  }
+};
+
+
+// Update goal
+exports.updateGoal = async (req, res) => {
+  const goalId = req.params.goal_id;
+  const { goal_minute } = req.body;
+
+  if (!goal_minute) {
+    return res.status(400).json({ error: 'goal_minute je obavezno.' });
+  }
+
+  try {
+    const updatedGoal = await Goals.updateGoal(goalId, goal_minute);
+    if (!updatedGoal) {
+      return res.status(404).json({ error: 'Gol nije pronađen.' });
+    }
+    res.json({ message: 'Gol ažuriran.', goal: updatedGoal });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju gola.' });
+  }
+};
+
+// Delete goal
+exports.deleteGoal = async (req, res) => {
+  const goalId = req.params.goal_id;
+
+  try {
+    const deletedGoal = await Goals.deleteGoal(goalId);
+    if (!deletedGoal) {
+      return res.status(404).json({ error: 'Gol nije pronađen.' });
+    }
+    res.json({ message: 'Gol obrisan.', goal: deletedGoal });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju gola.' });
+  }
+};
+
+// Update card
+exports.updateCard = async (req, res) => {
+  const cardId = req.params.card_id;
+  const { card_type_id, minute } = req.body;
+
+  if (!card_type_id || !minute) {
+    return res.status(400).json({ error: 'card_type_id i minute su obavezni.' });
+  }
+
+  try {
+    const updatedCard = await Cards.updateCard(cardId, card_type_id, minute);
+    if (!updatedCard) {
+      return res.status(404).json({ error: 'Karton nije pronađen.' });
+    }
+    res.json({ message: 'Karton ažuriran.', card: updatedCard });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju kartona.' });
+  }
+};
+
+// Delete card
+exports.deleteCard = async (req, res) => {
+  const cardId = req.params.card_id;
+
+  try {
+    const deletedCard = await Cards.deleteCard(cardId);
+    if (!deletedCard) {
+      return res.status(404).json({ error: 'Karton nije pronađen.' });
+    }
+    res.json({ message: 'Karton obrisan.', card: deletedCard });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju kartona.' });
+  }
+};
+
+const Teams = require('../models/teamsModel');
+
+exports.addTeam = async (req, res) => {
+  const { team_name, category_id, year, team_photo } = req.body;
+
+  if (!team_name || !category_id || !year) {
+    return res.status(400).json({ error: 'Obavezna polja nisu unesena.' });
+  }
+
+  try {
+    const newTeam = await Teams.insertTeam(team_name, category_id, year, team_photo);
+    res.status(201).json({ message: 'Tim uspješno dodan.', team: newTeam });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju tima.' });
+  }
+};
+
+
+exports.adminLogin = async (req, res) => {
+  const { username, password } = req.body;
+
+  // Provjera jesu li username i password poslani
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Username i password su obavezni.' });
+  }
+
+  try {
+    // Dohvati admina iz baze po username-u
+    const result = await pool.query('SELECT * FROM admins WHERE username = $1', [username]);
+    const admin = result.rows[0];
+
+    if (!admin) {
+      // Nema takvog admina
+      return res.status(401).json({ error: 'Neispravan username ili password.' });
+    }
+
+    // Usporedi poslanu lozinku s heširanom lozinkom u bazi
+    const passwordMatch = await bcrypt.compare(password, admin.password_hash);
+
+    if (!passwordMatch) {
+      // Lozinke se ne poklapaju
+      return res.status(401).json({ error: 'Neispravan username ili password.' });
+    }
+
+    // Generiraj JWT token
+    const token = jwt.sign(
+      { adminId: admin.admin_id, username: admin.username }, 
+      JWT_SECRET, 
+      { expiresIn: '8h' }
+    );
+
+    // Vrati token klijentu
+    res.json({ message: 'Uspješna prijava', token });
+  } catch (error) {
+    console.error('Greška pri prijavi admina:', error);
+    res.status(500).json({ error: 'Greška na serveru.' });
+  }
+};
+
+exports.updateMatchCurrentMinute = async (req, res) => {
+  const matchId = req.params.id;
+  const { current_minute } = req.body;
+
+  if (!matchId || isNaN(matchId)) {
+    return res.status(400).json({ error: 'Nevažeći ID utakmice.' });
+  }
+
+  if (current_minute === undefined || current_minute === null || isNaN(current_minute)) {
+    return res.status(400).json({ error: 'Nevažeća vrijednost current_minute.' });
+  }
+
+  if (current_minute < 0) {
+    return res.status(400).json({ error: 'Current minute ne može biti negativan.' });
+  }
+
+  try {
+    const updatedMatch = await Matches.updateMatchCurrentMinute(matchId, current_minute);
+    if (!updatedMatch) {
+      return res.status(404).json({ error: 'Utakmica nije pronađena.' });
+    }
+
+    res.json({ 
+      message: 'Current minute ažuriran.',
+      match_id: parseInt(matchId),
+      current_minute: current_minute
+    });
+  } catch (err) {
+    console.error('Greška pri ažuriranju current minute:', err);
+    res.status(500).json({ error: 'Greška pri ažuriranju current minute.' });
+  }
+};
+
+// Add these to your existing adminController.js file
+const Categories = require('../models/categoriesModel');
+
+exports.addCategory = async (req, res) => {
+  const { name } = req.body;
+
+  if (!name) {
+    return res.status(400).json({ error: 'Naziv kategorije je obavezan.' });
+  }
+
+  try {
+    const newCategory = await Categories.insertCategory(name);
+    res.status(201).json({ message: 'Kategorija uspješno dodana.', category: newCategory });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju kategorije.' });
+  }
+};
+
+exports.updateCategory = async (req, res) => {
+  const categoryId = req.params.id;
+  const { name } = req.body;
+
+  if (!name) {
+    return res.status(400).json({ error: 'Naziv kategorije je obavezan.' });
+  }
+
+  try {
+    const updatedCategory = await Categories.updateCategory(categoryId, name);
+    if (!updatedCategory) {
+      return res.status(404).json({ error: 'Kategorija nije pronađena.' });
+    }
+    res.json({ message: 'Kategorija ažurirana.', category: updatedCategory });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju kategorije.' });
+  }
+};
+
+exports.deleteCategory = async (req, res) => {
+  const categoryId = req.params.id;
+
+  try {
+    const deletedCategory = await Categories.deleteCategory(categoryId);
+    if (!deletedCategory) {
+      return res.status(404).json({ error: 'Kategorija nije pronađena.' });
+    }
+    res.json({ message: 'Kategorija obrisana.', category: deletedCategory });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju kategorije.' });
+  }
+};
+
+exports.getCategories = async (req, res) => {
+  try {
+    const categories = await Categories.getAllCategories();
+    res.json(categories);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju kategorija.' });
+  }
+};
+
+// Add this import at the top with your other imports
+const Rounds = require('../models/roundsModel');
+
+// Add these functions to your existing adminController.js
+
+exports.addRound = async (req, res) => {
+  const { round_name } = req.body;
+
+  if (!round_name) {
+    return res.status(400).json({ error: 'Naziv runde je obavezan.' });
+  }
+
+  try {
+    const newRound = await Rounds.insertRound(round_name);
+    res.status(201).json({ message: 'Runda uspješno dodana.', round: newRound });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju runde.' });
+  }
+};
+
+exports.updateRound = async (req, res) => {
+  const roundId = req.params.id;
+  const { round_name } = req.body;
+
+  if (!round_name) {
+    return res.status(400).json({ error: 'Naziv runde je obavezan.' });
+  }
+
+  try {
+    const updatedRound = await Rounds.updateRound(roundId, round_name);
+    if (!updatedRound) {
+      return res.status(404).json({ error: 'Runda nije pronađena.' });
+    }
+    res.json({ message: 'Runda ažurirana.', round: updatedRound });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju runde.' });
+  }
+};
+
+exports.deleteRound = async (req, res) => {
+  const roundId = req.params.id;
+
+  try {
+    const deletedRound = await Rounds.deleteRound(roundId);
+    if (!deletedRound) {
+      return res.status(404).json({ error: 'Runda nije pronađena.' });
+    }
+    res.json({ message: 'Runda obrisana.', round: deletedRound });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju runde.' });
+  }
+};
+
+exports.getRounds = async (req, res) => {
+  try {
+    const rounds = await Rounds.getAllRounds();
+    res.json(rounds);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju rundi.' });
+  }
+};
+const Sponsors = require('../models/sponsorsModel');
+
+// Add these functions to your existing adminController.js:
+
+exports.getSponsors = async (req, res) => {
+  try {
+    const sponsors = await Sponsors.getAllSponsors();
+    res.json(sponsors);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju sponzora.' });
+  }
+};
+
+exports.addSponsor = async (req, res) => {
+  try {
+    const { name, logo_url, tier } = req.body;
+    
+    if (!name) {
+      return res.status(400).json({ error: 'Ime sponzora je obavezno.' });
+    }
+
+    const newSponsor = await Sponsors.insertSponsor(name, logo_url || null, tier || 'bronze');
+    res.status(201).json(newSponsor);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju sponzora.' });
+  }
+};
+
+exports.updateSponsor = async (req, res) => {
+  try {
+    const sponsorId = req.params.id;
+    const { name, logo_url, tier } = req.body;
+
+    if (!name) {
+      return res.status(400).json({ error: 'Ime sponzora je obavezno.' });
+    }
+
+    const updatedSponsor = await Sponsors.updateSponsor(sponsorId, name, logo_url || null, tier);
+    
+    if (!updatedSponsor) {
+      return res.status(404).json({ error: 'Sponzor nije pronađen.' });
+    }
+
+    res.json(updatedSponsor);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju sponzora.' });
+  }
+};
+
+exports.deleteSponsor = async (req, res) => {
+  try {
+    const sponsorId = req.params.id;
+    const deletedSponsor = await Sponsors.deleteSponsor(sponsorId);
+    
+    if (!deletedSponsor) {
+      return res.status(404).json({ error: 'Sponzor nije pronađen.' });
+    }
+
+    res.json({ message: 'Sponzor je uspješno obrisan.', sponsor: deletedSponsor });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju sponzora.' });
+  }
+};
+
+exports.updateTeam = async (req, res) => {
+  const teamId = req.params.id;
+  const { team_name, category_id, year, team_photo } = req.body;
+
+  if (!team_name || !category_id || !year) {
+    return res.status(400).json({ error: 'Obavezna polja nisu unesena.' });
+  }
+
+  try {
+    const updatedTeam = await Teams.updateTeam(teamId, team_name, category_id, year, team_photo);
+    if (!updatedTeam) {
+      return res.status(404).json({ error: 'Tim nije pronađen.' });
+    }
+    res.json({ message: 'Tim ažuriran.', team: updatedTeam });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju tima.' });
+  }
+};
+
+// Replace the existing deleteTeam function with this corrected version
+// Replace the existing deleteTeam function with this corrected version
+exports.deleteTeam = async (req, res) => {
+  const teamId = req.params.id;
+
+  try {
+    // Start a transaction to ensure all deletions happen together
+    await pool.query('BEGIN');
+
+    // First, get all player IDs for this team using the junction table
+    const playersResult = await pool.query(`
+      SELECT p.player_id 
+      FROM players p 
+      JOIN player_teams pt ON p.player_id = pt.player_id 
+      WHERE pt.team_id = $1
+    `, [teamId]);
+    
+    const playerIds = playersResult.rows.map(row => row.player_id);
+
+    // Delete related data in the correct order to avoid foreign key constraints
+    
+    // 1. Delete goals by players from this team
+    if (playerIds.length > 0) {
+      await pool.query(`
+        DELETE FROM goals 
+        WHERE player_id = ANY($1)
+      `, [playerIds]);
+
+      // 2. Delete cards for players from this team
+      await pool.query(`
+        DELETE FROM cards 
+        WHERE player_id = ANY($1)
+      `, [playerIds]);
+
+      // 3. Delete match_players entries for this team's players
+      await pool.query(`
+        DELETE FROM match_players 
+        WHERE player_id = ANY($1)
+      `, [playerIds]);
+    }
+
+    // 4. Delete player_teams relationships
+    await pool.query('DELETE FROM player_teams WHERE team_id = $1', [teamId]);
+
+    // 5. Delete players that belonged to this team (only if they don't belong to other teams)
+    if (playerIds.length > 0) {
+      await pool.query(`
+        DELETE FROM players 
+        WHERE player_id = ANY($1)
+        AND player_id NOT IN (
+          SELECT DISTINCT player_id FROM player_teams WHERE team_id != $2
+        )
+      `, [playerIds, teamId]);
+    }
+
+    // 6. Delete match_teams relationships
+    await pool.query('DELETE FROM match_teams WHERE team_id = $1', [teamId]);
+
+    // 7. Finally, delete the team itself
+    const result = await pool.query(
+      'DELETE FROM teams WHERE team_id = $1 RETURNING *',
+      [teamId]
+    );
+
+    if (result.rows.length === 0) {
+      await pool.query('ROLLBACK');
+      return res.status(404).json({ error: 'Tim nije pronađen.' });
+    }
+
+    // Commit the transaction
+    await pool.query('COMMIT');
+
+    res.json({ message: 'Tim obrisan.', team: result.rows[0] });
+  } catch (err) {
+    // Rollback the transaction in case of error
+    await pool.query('ROLLBACK');
+    console.error('Error deleting team:', err);
+    res.status(500).json({ error: 'Greška pri brisanju tima.' });
+  }
+};
+
+// Add this to your existing adminController.js file
+const News = require('../models/newsModel');
+
+// Get all news for admin
+exports.getNews = async (req, res) => {
+  try {
+    const news = await News.getAllNews();
+    res.json(news);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju vijesti.' });
+  }
+};
+
+// Add news
+// Replace your addNews function with this:
+// Add news - Fixed to pass parameters correctly
+exports.addNews = async (req, res) => {
+  try {
+    const { title, content, description, author, image } = req.body;
+    
+    console.log('=== ADMIN CONTROLLER - RECEIVED DATA ===');
+    console.log('Title:', title);
+    console.log('Content:', content);
+    console.log('Description:', description);
+    console.log('Author:', author);
+    console.log('Image:', image);
+    console.log('=== END RECEIVED DATA ===');
+    
+    if (!title || !content || !author) {
+      return res.status(400).json({ error: 'Naslov, sadržaj i autor su obavezni.' });
+    }
+
+    // Pass parameters individually to match the model function
+    const newNews = await News.addNews(title, content, description || '', image || '', author);
+    
+    console.log('=== NEWS CREATED ===');
+    console.log('New news:', newNews);
+    console.log('=== END NEWS CREATED ===');
+    
+    res.status(201).json({ message: 'Vijest uspješno dodana.', news: newNews });
+  } catch (err) {
+    console.error('Error in addNews:', err);
+    res.status(500).json({ error: 'Greška pri dodavanju vijesti.' });
+  }
+};
+
+
+// Delete news
+exports.deleteNews = async (req, res) => {
+  const newsId = req.params.id;
+
+  try {
+    const deletedNews = await News.deleteNews(newsId);
+    if (!deletedNews) {
+      return res.status(404).json({ error: 'Vijest nije pronađena.' });
+    }
+    res.json({ message: 'Vijest obrisana.', news: deletedNews });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju vijesti.' });
+  }
+};
+
+// Upload endpoint
+exports.uploadImage = async (req, res) => {
+  try {
+    const folder = req.body.folder || 'general'; // Get folder from body after upload
+    const originalPath = req.file.path;
+    const filename = req.file.filename;
+    
+    // Create the target folder
+    const targetDir = path.join(__dirname, '../public', folder);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    
+    // Move file to correct folder
+    const targetPath = path.join(targetDir, filename);
+    fs.renameSync(originalPath, targetPath);
+    
+    const imagePath = `/public/${folder}/${filename}`;
+    
+    res.json({ 
+      message: 'Image uploaded successfully',
+      imagePath: imagePath 
+    });
+  } catch (error) {
+    console.error('Upload error:', error);
+    res.status(500).json({ error: 'Failed to upload image' });
+  }
+};
+
+// Export the upload middleware
+exports.uploadMiddleware = upload.single('image');
+
+exports.getBracket = async (req, res) => {
+  const categoryId = req.params.categoryId;
+  try {
+    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 ORDER BY created_at DESC LIMIT 1';
+    const result = await pool.query(query, [categoryId]);
+    
+    if (result.rows.length === 0) {
+      return res.json({ bracket_data: [] });
+    }
+    
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error('Error fetching bracket:', err);
+    res.status(500).json({ error: 'Failed to fetch bracket' });
+  }
+};
+
+// Save entire bracket
+exports.saveBracket = async (req, res) => {
+  try {
+    const { category_id, bracket_name, bracket_data } = req.body;
+    
+    // Check if bracket exists
+    const existingQuery = 'SELECT bracket_id FROM simple_brackets WHERE category_id = $1';
+    const existing = await pool.query(existingQuery, [category_id]);
+    
+    if (existing.rows.length > 0) {
+      // Update existing bracket
+      const updateQuery = 'UPDATE simple_brackets SET bracket_name = $1, bracket_data = $2, updated_at = CURRENT_TIMESTAMP WHERE category_id = $3';
+      await pool.query(updateQuery, [bracket_name, JSON.stringify(bracket_data), category_id]);
+    } else {
+      // Create new bracket
+      const insertQuery = 'INSERT INTO simple_brackets (category_id, bracket_name, bracket_data) VALUES ($1, $2, $3)';
+      await pool.query(insertQuery, [category_id, bracket_name, JSON.stringify(bracket_data)]);
+    }
+    
+    res.json({ message: 'Bracket saved successfully' });
+  } catch (err) {
+    console.error('Error saving bracket:', err);
+    res.status(500).json({ error: 'Failed to save bracket' });
+  }
+};
+
+// Update single match in bracket
+exports.updateBracketMatch = async (req, res) => {
+  try {
+    const { category_id, match_data } = req.body;
+    
+    // Get current bracket
+    const getQuery = 'SELECT bracket_data FROM simple_brackets WHERE category_id = $1';
+    const result = await pool.query(getQuery, [category_id]);
+    
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Bracket not found' });
+    }
+    
+    let bracketData = JSON.parse(result.rows[0].bracket_data);
+    
+    // Find and update the specific match
+    const matchIndex = bracketData.findIndex(match => 
+      match.position_1 === match_data.position_1 && 
+      match.position_2 === match_data.position_2 && 
+      match.round === match_data.round
+    );
+    
+    if (matchIndex !== -1) {
+      bracketData[matchIndex] = match_data;
+    } else {
+      // If match doesn't exist, add it
+      bracketData.push(match_data);
+    }
+    
+    // Update the bracket
+    const updateQuery = 'UPDATE simple_brackets SET bracket_data = $1, updated_at = CURRENT_TIMESTAMP WHERE category_id = $2';
+    await pool.query(updateQuery, [JSON.stringify(bracketData), category_id]);
+    
+    res.json({ message: 'Match updated successfully' });
+  } catch (err) {
+    console.error('Error updating bracket match:', err);
+    res.status(500).json({ error: 'Failed to update match' });
+  }
+};
+
+exports.deleteMatch = async (req, res) => {
+  const matchId = req.params.id;
+
+  try {
+    const deletedMatch = await Matches.deleteMatch(matchId);
+    if (!deletedMatch) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    res.json({ message: 'Match deleted successfully', match: deletedMatch });
+  } catch (err) {
+    console.error('Error deleting match:', err);
+    res.status(500).json({ error: 'Failed to delete match' });
+  }
+};
+
+
+
+
+
+
+
+
+
+
+
+
