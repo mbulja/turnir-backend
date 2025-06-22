@@ -9,7 +9,10 @@ const app = express();
 const publicRoutes = require('./routes/public');
 const adminRoutes = require('./routes/admin');
 
-app.use(cors());
+app.use(cors({
+  origin: ['http://localhost:5173', 'https://podstrana-kickoff-tracker.vercel.app'],
+  credentials: true
+}));
 app.use(express.json());
 
 app.use('/public', express.static(path.join(__dirname, 'public')));
