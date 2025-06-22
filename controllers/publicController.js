@@ -252,7 +252,7 @@ exports.getCategories = async (req, res) => {
 exports.getBracket = async (req, res) => {
   const categoryId = req.params.categoryId;
   try {
-    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 ORDER BY created_at DESC LIMIT 1';
+    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 LIMIT 1';
     const result = await pool.query(query, [categoryId]);
     
     if (result.rows.length === 0) {
@@ -265,6 +265,7 @@ exports.getBracket = async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch bracket' });
   }
 };
+
 exports.getMatchesByCategory = async (req, res) => {
   const categoryId = req.params.category_id;
 

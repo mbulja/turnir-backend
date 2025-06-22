@@ -865,11 +865,10 @@ exports.uploadImage = async (req, res) => {
 
 // Export the upload middleware
 exports.uploadMiddleware = upload.single('image');
-
 exports.getBracket = async (req, res) => {
   const categoryId = req.params.categoryId;
   try {
-    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 ORDER BY created_at DESC LIMIT 1';
+    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 LIMIT 1';
     const result = await pool.query(query, [categoryId]);
     
     if (result.rows.length === 0) {
@@ -894,7 +893,7 @@ exports.saveBracket = async (req, res) => {
     
     if (existing.rows.length > 0) {
       // Update existing bracket
-      const updateQuery = 'UPDATE simple_brackets SET bracket_name = $1, bracket_data = $2, updated_at = CURRENT_TIMESTAMP WHERE category_id = $3';
+      const updateQuery = 'UPDATE simple_brackets SET bracket_name = $1, bracket_data = $2 WHERE category_id = $3';
       await pool.query(updateQuery, [bracket_name, JSON.stringify(bracket_data), category_id]);
     } else {
       // Create new bracket
@@ -939,7 +938,7 @@ exports.updateBracketMatch = async (req, res) => {
     }
     
     // Update the bracket
-    const updateQuery = 'UPDATE simple_brackets SET bracket_data = $1, updated_at = CURRENT_TIMESTAMP WHERE category_id = $2';
+    const updateQuery = 'UPDATE simple_brackets SET bracket_data = $1 WHERE category_id = $2';
     await pool.query(updateQuery, [JSON.stringify(bracketData), category_id]);
     
     res.json({ message: 'Match updated successfully' });
@@ -948,6 +947,7 @@ exports.updateBracketMatch = async (req, res) => {
     res.status(500).json({ error: 'Failed to update match' });
   }
 };
+
 
 exports.deleteMatch = async (req, res) => {
   const matchId = req.params.id;
