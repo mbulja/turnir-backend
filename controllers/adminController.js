@@ -964,6 +964,41 @@ exports.deleteMatch = async (req, res) => {
   }
 };
 
+// Dodaj ove dvije funkcije u adminController.js:
+
+exports.getGoals = async (req, res) => {
+  const matchId = req.query.match_id;
+
+  if (!matchId) {
+    return res.status(400).json({ error: 'match_id je obavezan parametar.' });
+  }
+
+  try {
+    const goals = await Goals.getGoalsByMatch(matchId);
+    res.json(goals);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju golova.' });
+  }
+};
+
+exports.getCards = async (req, res) => {
+  const matchId = req.query.match_id;
+
+  if (!matchId) {
+    return res.status(400).json({ error: 'match_id je obavezan parametar.' });
+  }
+
+  try {
+    const cards = await Cards.getCardsByMatch(matchId);
+    res.json(cards);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju kartona.' });
+  }
+};
+
+
 
 
 
