@@ -10,7 +10,7 @@ const publicRoutes = require('./routes/public');
 const adminRoutes = require('./routes/admin');
 
 app.use(cors({
-  origin: ['http://localhost:5173', 'https://podstrana-kickoff-tracker.vercel.app', 'https://malonogometniturnirpodstrana.hr'],
+  origin: ['http://localhost:5173', 'https://podstrana-kickoff-tracker.vercel.app', 'https://malonogometniturnirpodstrana.hr', 'https://www.malonogometniturnirpodstrana.hr' ],
   credentials: true
 }));
 app.use(express.json());
