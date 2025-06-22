@@ -1,3 +1,4 @@
+const pool = require('../db');
 const Teams = require('../models/teamsModel');
 
 exports.getTeams = async (req, res) => {
