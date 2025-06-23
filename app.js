@@ -9,13 +9,46 @@ const app = express();
 const publicRoutes = require('./routes/public');
 const adminRoutes = require('./routes/admin');
 
+// Ažurirani CORS s dodatnim domenama i headers
 app.use(cors({
-  origin: ['http://localhost:5173', 'https://podstrana-kickoff-tracker.vercel.app', 'https://malonogometniturnirpodstrana.hr', 'https://www.malonogometniturnirpodstrana.hr' ],
-  credentials: true
+  origin: [
+    'http://localhost:5173', 
+    'https://podstrana-kickoff-tracker.vercel.app', 
+    'https://malonogometniturnirpodstrana.hr', 
+    'https://www.malonogometniturnirpodstrana.hr',
+    'https://7bb30749-780e-4782-8d4b-be0625f9d860.lovableproject.com'
+  ],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'User-Agent']
 }));
+
 app.use(express.json());
 
-app.use('/public', express.static(path.join(__dirname, 'public')));
+// Helper funkcija za content type
+function getImageContentType(url) {
+  if (url.endsWith('.jpg') || url.endsWith('.jpeg')) return 'image/jpeg';
+  if (url.endsWith('.png')) return 'image/png';
+  if (url.endsWith('.gif')) return 'image/gif';
+  if (url.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+// Poboljšano serviranje statičkih datoteka s headers za mobile
+app.use('/public', (req, res, next) => {
+  // Omogući cross-origin zahtjeve za slike
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET');
+  res.header('Access-Control-Allow-Headers', 'Content-Type');
+  
+  // Cache headers za optimizaciju
+  if (req.url.match(/\.(jpg|jpeg|png|gif|webp)$/)) {
+    res.header('Cache-Control', 'public, max-age=31536000');
+    res.header('Content-Type', getImageContentType(req.url));
+  }
+  
+  next();
+}, express.static(path.join(__dirname, 'public')));
 
 app.use('/api/public', publicRoutes);
 app.use('/api/admin', adminRoutes); 
