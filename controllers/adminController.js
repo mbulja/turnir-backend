@@ -834,23 +834,63 @@ exports.deleteNews = async (req, res) => {
 };
 
 // Upload endpoint
+// Upload endpoint with enhanced debugging
 exports.uploadImage = async (req, res) => {
   try {
-    const folder = req.body.folder || 'general'; // Get folder from body after upload
+    console.log('=== UPLOAD DEBUG START ===');
+    console.log('Request body:', req.body);
+    console.log('Request file:', req.file);
+    
+    const folder = req.body.folder || 'general';
     const originalPath = req.file.path;
     const filename = req.file.filename;
     
+    console.log('Folder:', folder);
+    console.log('Original path:', originalPath);
+    console.log('Filename:', filename);
+    console.log('__dirname:', __dirname);
+    
     // Create the target folder
     const targetDir = path.join(__dirname, '../public', folder);
+    console.log('Target directory:', targetDir);
+    
     if (!fs.existsSync(targetDir)) {
+      console.log('Creating target directory...');
       fs.mkdirSync(targetDir, { recursive: true });
+      console.log('Target directory created');
+    } else {
+      console.log('Target directory already exists');
     }
     
     // Move file to correct folder
     const targetPath = path.join(targetDir, filename);
+    console.log('Target path:', targetPath);
+    
+    // Check if original file exists before moving
+    if (!fs.existsSync(originalPath)) {
+      console.error('Original file does not exist:', originalPath);
+      return res.status(500).json({ error: 'Original file not found' });
+    }
+    
+    console.log('Moving file from', originalPath, 'to', targetPath);
     fs.renameSync(originalPath, targetPath);
     
+    // Verify the file was moved successfully
+    if (fs.existsSync(targetPath)) {
+      console.log('File moved successfully');
+    } else {
+      console.error('File was not moved successfully');
+      return res.status(500).json({ error: 'File move failed' });
+    }
+    
     const imagePath = `/public/${folder}/${filename}`;
+    console.log('Final image path:', imagePath);
+    
+    // List files in target directory for debugging
+    const filesInDir = fs.readdirSync(targetDir);
+    console.log('Files in target directory:', filesInDir);
+    
+    console.log('=== UPLOAD DEBUG END ===');
     
     res.json({ 
       message: 'Image uploaded successfully',
@@ -861,6 +901,7 @@ exports.uploadImage = async (req, res) => {
     res.status(500).json({ error: 'Failed to upload image' });
   }
 };
+
 
 // Export the upload middleware
 exports.uploadMiddleware = upload.single('image');
