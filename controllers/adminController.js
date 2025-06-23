@@ -883,7 +883,7 @@ exports.uploadImage = async (req, res) => {
       return res.status(500).json({ error: 'File move failed' });
     }
     
-    const imagePath = `/public/${folder}/${filename}`;
+    const imagePath = `/${folder}/${filename}`;
     console.log('Final image path:', imagePath);
     
     // List files in target directory for debugging
