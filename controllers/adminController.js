@@ -851,7 +851,7 @@ exports.uploadImage = async (req, res) => {
     console.log('__dirname:', __dirname);
     
     // Create the target folder
-    const targetDir = path.join(__dirname, '../public', folder);
+    const targetDir = path.join(__dirname, '../uploads2', folder);
     console.log('Target directory:', targetDir);
     
     if (!fs.existsSync(targetDir)) {
