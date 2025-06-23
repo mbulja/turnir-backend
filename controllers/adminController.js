@@ -1038,7 +1038,9 @@ exports.getCards = async (req, res) => {
   }
 };
 
-
+exports.verifyToken = (req, res) => {
+  res.json({ valid: true, admin: req.admin });
+};
 
 
 
