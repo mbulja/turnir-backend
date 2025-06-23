@@ -8,17 +8,17 @@ const fs = require('fs');
 // Configure multer for file uploads
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Upload u privremeni folder
     const uploadPath = path.join(__dirname, '../uploads2');
-    
+    console.log('Multer destination path:', uploadPath);
     if (!fs.existsSync(uploadPath)) {
+      console.log('Creating uploads2 directory...');
       fs.mkdirSync(uploadPath, { recursive: true });
     }
-    
     cb(null, uploadPath);
   },
   filename: (req, file, cb) => {
     const uniqueName = Date.now() + '-' + Math.round(Math.random() * 1E9) + path.extname(file.originalname);
+    console.log('Generated filename:', uniqueName);
     cb(null, uniqueName);
   }
 });
@@ -850,7 +850,7 @@ exports.uploadImage = async (req, res) => {
     console.log('Filename:', filename);
     console.log('__dirname:', __dirname);
     
-    // Create the target folder
+    // Create the target folder in uploads2 instead of public
     const targetDir = path.join(__dirname, '../uploads2', folder);
     console.log('Target directory:', targetDir);
     
