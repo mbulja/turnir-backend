@@ -49,6 +49,8 @@ app.use('/uploads2', (req, res, next) => {
   
   next();
 }, express.static(path.join(__dirname, '/uploads2')));
+console.log('Static files path:', path.join(__dirname, '/uploads2'));
+app.use('/uploads2', express.static(path.join(__dirname, '/uploads2')));
 
 app.use('/api/public', publicRoutes);
 app.use('/api/admin', adminRoutes); 
