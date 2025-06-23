@@ -9,7 +9,7 @@ const fs = require('fs');
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     // Upload u privremeni folder
-    const uploadPath = path.join(__dirname, '../uploads');
+    const uploadPath = path.join(__dirname, '../uploads2');
     
     if (!fs.existsSync(uploadPath)) {
       fs.mkdirSync(uploadPath, { recursive: true });
