@@ -1038,9 +1038,22 @@ exports.getCards = async (req, res) => {
   }
 };
 
-exports.verifyToken = (req, res) => {
-  res.json({ valid: true, admin: req.admin });
+exports.verifyToken = async (req, res) => {
+  try {
+    // If we reach here, the authenticateAdmin middleware has already verified the token
+    res.json({ 
+      valid: true, 
+      admin: { 
+        admin_id: req.admin?.id || 1, 
+        username: req.admin?.username || 'admin' 
+      } 
+    });
+  } catch (err) {
+    console.error('Token verification error:', err);
+    res.status(401).json({ valid: false, error: 'Invalid token' });
+  }
 };
+
 
 
 
