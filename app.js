@@ -35,7 +35,7 @@ function getImageContentType(url) {
 }
 
 // Poboljšano serviranje statičkih datoteka s headers za mobile
-app.use('/public', (req, res, next) => {
+app.use('/uploads2', (req, res, next) => {
   // Omogući cross-origin zahtjeve za slike
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET');
@@ -48,7 +48,7 @@ app.use('/public', (req, res, next) => {
   }
   
   next();
-}, express.static(path.join(__dirname, 'public')));
+}, express.static(path.join(__dirname, '/uploads2')));
 
 app.use('/api/public', publicRoutes);
 app.use('/api/admin', adminRoutes); 
