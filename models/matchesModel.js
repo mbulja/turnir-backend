@@ -552,7 +552,7 @@ exports.deleteMatch = async (matchId) => {
     client.release();
   }
 };
-
+/*
 exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
   try {
     const query = `
@@ -596,6 +596,53 @@ exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
     throw err;
   }
 };
+*/
+exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
+  try {
+    const query = `
+      SELECT 
+        m.match_id,
+        m.match_date,
+        m.match_time,
+        m.status,
+        m.year,
+        m.current_minute,
+        m.penalty_home,
+        m.penalty_away,
+        r.round_name,
+        c.name as category_name,
+        c.category_id,
+        STRING_AGG(t.team_name, ',' ORDER BY mt.team_order) AS teams,
+        STRING_AGG(COALESCE(mt.score, 0)::text, ',' ORDER BY mt.team_order) AS scores
+      FROM matches m
+      JOIN rounds r ON m.round_id = r.round_id
+      JOIN match_teams mt ON m.match_id = mt.match_id
+      JOIN teams t ON mt.team_id = t.team_id
+      JOIN categories c ON t.category_id = c.category_id
+      WHERE c.category_id = $1 AND m.year = 2025
+      GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, m.current_minute, m.penalty_home, m.penalty_away, r.round_name, c.name, c.category_id
+      ORDER BY r.round_name, m.match_date, m.match_time
+    `;
+
+    const result = await pool.query(query, [categoryId]);
+
+    // Process the results to format teams and scores as arrays
+    const matches = result.rows.map(match => ({
+      ...match,
+      teams: match.teams ? match.teams.split(',') : [],
+      scores: match.scores ? match.scores.split(',') : ['0', '0']
+    }));
+
+    console.log("✅ Pozvana funkcija getMatchesByCategoryGroupedByRounds");
+    console.log("📦 Rezultat SQL-a:", matches);
+
+    return matches;
+  } catch (err) {
+    console.error("❌ Greška u getMatchesByCategoryGroupedByRounds:", err);
+    throw err;
+  }
+};
+
 
 exports.updatePenaltyScores = async (matchId, penaltyHome, penaltyAway) => {
   const result = await pool.query(
