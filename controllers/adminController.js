@@ -1055,6 +1055,42 @@ exports.verifyToken = async (req, res) => {
 };
 
 
+// Add penalty scores
+exports.addPenaltyScores = async (req, res) => {
+  const matchId = req.params.id;
+  const { penalty_home, penalty_away } = req.body;
+
+  if (penalty_home === undefined || penalty_away === undefined) {
+    return res.status(400).json({ error: 'Penalty scores are required.' });
+  }
+
+  try {
+    const updatedMatch = await Matches.updatePenaltyScores(matchId, penalty_home, penalty_away);
+    if (!updatedMatch) {
+      return res.status(404).json({ error: 'Match not found.' });
+    }
+    res.json({ message: 'Penalty scores updated successfully', match: updatedMatch });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update penalty scores' });
+  }
+};
+
+// Clear penalty scores
+exports.clearPenaltyScores = async (req, res) => {
+  const matchId = req.params.id;
+
+  try {
+    const updatedMatch = await Matches.clearPenaltyScores(matchId);
+    if (!updatedMatch) {
+      return res.status(404).json({ error: 'Match not found.' });
+    }
+    res.json({ message: 'Penalty scores cleared successfully', match: updatedMatch });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to clear penalty scores' });
+  }
+};
 
 
 

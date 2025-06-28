@@ -49,6 +49,8 @@ router.delete('/players/:id', authenticateAdmin, adminController.deletePlayer);
 router.get('/goals', authenticateAdmin, adminController.getGoals);
 router.get('/cards', authenticateAdmin, adminController.getCards);
 router.get('/verify-token', authenticateAdmin, adminController.verifyToken);
+router.put('/match/:id/penalties', authenticateAdmin, adminController.addPenaltyScores);
+router.delete('/match/:id/penalties', authenticateAdmin, adminController.clearPenaltyScores);
 module.exports = router;
 
 

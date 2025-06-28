@@ -301,6 +301,8 @@ exports.getMatchFullDetails = async (matchId) => {
       m.match_time,
       m.status,
       m.duration,
+      m.penalty_home,
+      m.penalty_away,
       m.current_minute,
       c.category_id,
       c.name AS category_name,
@@ -387,6 +389,8 @@ exports.getMatchFullDetails = async (matchId) => {
     status: match.status,
     duration: match.duration, // Explicitly include duration
     current_minute: match.current_minute,
+    penalty_home: match.penalty_home,
+    penalty_away: match.penalty_away,
     category_id: match.category_id,
     category_name: match.category_name,
     round_name: match.round_name,
@@ -592,6 +596,23 @@ exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
     throw err;
   }
 };
+
+exports.updatePenaltyScores = async (matchId, penaltyHome, penaltyAway) => {
+  const result = await pool.query(
+    `UPDATE matches SET penalty_home = $2, penalty_away = $3 WHERE match_id = $1 RETURNING *`,
+    [matchId, penaltyHome, penaltyAway]
+  );
+  return result.rows[0];
+};
+
+exports.clearPenaltyScores = async (matchId) => {
+  const result = await pool.query(
+    `UPDATE matches SET penalty_home = NULL, penalty_away = NULL WHERE match_id = $1 RETURNING *`,
+    [matchId]
+  );
+  return result.rows[0];
+};
+
 
 
 
