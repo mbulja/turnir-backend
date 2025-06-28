@@ -1,4 +1,4 @@
-const fs = require('fs').promises;
+/*const fs = require('fs').promises;
 const path = require('path');
 
 const NEWS_FILE = path.join(__dirname, '../data/news.json');
@@ -88,4 +88,80 @@ exports.deleteNews = async (newsId) => {
   } catch (err) {
     throw err;
   }
+};*/
+
+const pool = require('../db'); // Tvoja PostgreSQL konekcija
+
+// Get all news
+exports.getAllNews = async () => {
+  try {
+    const query = 'SELECT * FROM news ORDER BY date DESC';
+    const result = await pool.query(query);
+    return result.rows;
+  } catch (err) {
+    console.error('Error fetching news:', err);
+    throw err;
+  }
 };
+
+// Add news
+exports.addNews = async (title, content, description, image, author) => {
+  try {
+    const query = `
+      INSERT INTO news (title, content, description, image, author, date) 
+      VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP) 
+      RETURNING *
+    `;
+    const values = [title, content, description || '', image || '', author];
+    const result = await pool.query(query, values);
+    return result.rows[0];
+  } catch (err) {
+    console.error('Error adding news:', err);
+    throw err;
+  }
+};
+
+// Delete news
+exports.deleteNews = async (newsId) => {
+  try {
+    // First get the news to delete image file
+    const getQuery = 'SELECT * FROM news WHERE id = $1';
+    const newsResult = await pool.query(getQuery, [newsId]);
+    
+    if (newsResult.rows.length === 0) {
+      return null;
+    }
+    
+    const deletedNews = newsResult.rows[0];
+    
+    // Delete image file if exists
+    if (deletedNews.image) {
+      const fs = require('fs').promises;
+      const path = require('path');
+      
+      let imagePath;
+      if (deletedNews.image.startsWith('/')) {
+        imagePath = path.join(__dirname, '../uploads2', deletedNews.image);
+      } else {
+        imagePath = path.join(__dirname, '../uploads2/news-images', deletedNews.image);
+      }
+      
+      try {
+        await fs.unlink(imagePath);
+        console.log('Deleted image file:', imagePath);
+      } catch (err) {
+        console.log('Image file not found or already deleted:', err.message);
+      }
+    }
+    
+    // Delete from database
+    const deleteQuery = 'DELETE FROM news WHERE id = $1 RETURNING *';
+    const deleteResult = await pool.query(deleteQuery, [newsId]);
+    
+    return deleteResult.rows[0];
+  } catch (err) {
+    console.error('Error deleting news:', err);
+    throw err;
+  }
+};
+
