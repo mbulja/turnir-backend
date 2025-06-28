@@ -216,7 +216,7 @@ exports.finalizeMatch = async (matchId) => {
     client.release();
   }
 };
-
+/*
 exports.getMatchesByDateAndStatus = async (date, status) => {
   const client = await pool.connect();
   
@@ -289,7 +289,86 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
   } finally {
     client.release();
   }
+};*/
+
+exports.getMatchesByDateAndStatus = async (date, status) => {
+  const client = await pool.connect();
+  
+  try {
+    let query = `
+      SELECT 
+        m.match_id,
+        m.match_date,
+        m.match_time,
+        m.status,
+        m.category_id,
+        m.penalty_home,
+        m.penalty_away,
+        r.round_name,
+        c.name AS category_name,
+        ARRAY_AGG(t.team_name ORDER BY mt.team_order) as teams,
+        ARRAY_AGG(
+          COALESCE(goal_counts.goal_count, 0) ORDER BY mt.team_order
+        ) as scores
+      FROM matches m
+      LEFT JOIN rounds r ON m.round_id = r.round_id
+      LEFT JOIN categories c ON m.category_id = c.category_id
+      LEFT JOIN match_teams mt ON m.match_id = mt.match_id
+      LEFT JOIN teams t ON mt.team_id = t.team_id
+      LEFT JOIN (
+        SELECT 
+          g.match_id,
+          pt.team_id,
+          COUNT(*) as goal_count
+        FROM goals g
+        JOIN players p ON g.player_id = p.player_id
+        JOIN player_teams pt ON p.player_id = pt.player_id
+        GROUP BY g.match_id, pt.team_id
+      ) goal_counts ON m.match_id = goal_counts.match_id AND mt.team_id = goal_counts.team_id
+    `;
+
+    const params = [];
+    const conditions = [];
+    
+    if (date) {
+      conditions.push(`DATE(m.match_date) = $${params.length + 1}`);
+      params.push(date);
+    }
+    
+    if (status) {
+      conditions.push(`m.status = $${params.length + 1}`);
+      params.push(status);
+    }
+    
+    if (conditions.length > 0) {
+      query += ` WHERE ${conditions.join(' AND ')}`;
+    }
+    
+    query += `
+      GROUP BY 
+        m.match_id, 
+        m.match_date, 
+        m.match_time, 
+        m.status, 
+        m.category_id,
+        m.penalty_home,
+        m.penalty_away,
+        r.round_name, 
+        c.category_id,
+        c.name
+      ORDER BY m.match_date, m.match_time
+    `;
+
+    const result = await client.query(query, params);
+    return result.rows;
+  } catch (err) {
+    console.error('Error in getMatchesByDateAndStatus:', err);
+    throw err;
+  } finally {
+    client.release();
+  }
 };
+
 exports.getMatchFullDetails = async (matchId) => {
   console.log('Fetching match details for ID:', matchId);
   
