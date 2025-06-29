@@ -231,55 +231,58 @@ exports.getGoalsByMatch = async (matchId) => {
     throw error;
   }
 };
-
 exports.getTopScorersByCategory = async (categoryId) => {
-  try {
-    const result = await pool.query(
-      `
-      SELECT 
-          p.player_id,
-          p.first_name,
-          p.last_name,
-          COUNT(g.goal_id) AS goals
-      FROM players p
-      JOIN goals g ON p.player_id = g.player_id
-      JOIN matches m ON g.match_id = m.match_id
-      WHERE m.category_id = $1 AND g.is_own_goal = false
-      GROUP BY p.player_id, p.first_name, p.last_name
-      ORDER BY goals DESC
-      LIMIT 10;
-      `,
-      [categoryId]
-    );
-    return result.rows;
-  } catch (error) {
-    console.error("Error fetching top scorers by category:", error);
-    throw error;
-  }
+    try {
+        const result = await pool.query(
+            `
+            SELECT 
+                p.player_id,
+                p.first_name,
+                p.last_name,
+                t.team_name,
+                COUNT(g.goal_id) AS goals_scored
+            FROM players p
+            JOIN goals g ON p.player_id = g.player_id
+            JOIN matches m ON g.match_id = m.match_id
+            JOIN teams t ON p.team_id = t.team_id
+            WHERE m.category_id = $1 AND (g.is_own_goal = false OR g.is_own_goal IS NULL)
+            GROUP BY p.player_id, p.first_name, p.last_name, t.team_name
+            ORDER BY goals_scored DESC
+            LIMIT 20;
+            `,
+            [categoryId]
+        );
+        return result.rows;
+    } catch (error) {
+        console.error("Error fetching top scorers by category:", error);
+        throw error;
+    }
 };
 
 exports.getTopScorers = async () => {
-  try {
-    const result = await pool.query(
-      `
-      SELECT 
-          p.player_id,
-          p.first_name,
-          p.last_name,
-          COUNT(g.goal_id) AS goals
-      FROM players p
-      JOIN goals g ON p.player_id = g.player_id
-      WHERE g.is_own_goal = false
-      GROUP BY p.player_id, p.first_name, p.last_name
-      ORDER BY goals DESC
-      LIMIT 10;
-      `
-    );
-    return result.rows;
-  } catch (error) {
-    console.error("Error fetching top scorers:", error);
-    throw error;
-  }
+    try {
+        const result = await pool.query(
+            `
+            SELECT 
+                p.player_id,
+                p.first_name,
+                p.last_name,
+                t.team_name,
+                COUNT(g.goal_id) AS goals_scored
+            FROM players p
+            JOIN goals g ON p.player_id = g.player_id
+            JOIN teams t ON p.team_id = t.team_id
+            WHERE g.is_own_goal = false OR g.is_own_goal IS NULL
+            GROUP BY p.player_id, p.first_name, p.last_name, t.team_name
+            ORDER BY goals_scored DESC
+            LIMIT 20;
+            `
+        );
+        return result.rows;
+    } catch (error) {
+        console.error("Error fetching top scorers:", error);
+        throw error;
+    }
 };
 
 
