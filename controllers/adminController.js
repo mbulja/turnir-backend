@@ -1094,7 +1094,7 @@ exports.clearPenaltyScores = async (req, res) => {
     res.status(500).json({ error: 'Failed to clear penalty scores' });
   }
 };
-
+/*
 exports.addGoal = async (req, res) => {
   const { match_id, player_id, goal_minute, is_own_goal, team_id } = req.body;
 
@@ -1171,8 +1171,59 @@ exports.deleteGoal = async (req, res) => {
   }
 };
 
+*/
 
+exports.addGoal = async (req, res) => {
+    try {
+        const { match_id, player_id, minute, is_own_goal, team_id } = req.body;
+        
+        console.log('Adding goal with data:', { match_id, player_id, minute, is_own_goal, team_id });
+        
+        if (!match_id || minute === undefined) {
+            return res.status(400).json({ error: 'match_id i minute su obavezni.' });
+        }
 
+        if (!is_own_goal && !player_id) {
+            return res.status(400).json({ error: 'player_id je obavezan za regularne golove.' });
+        }
+
+        if (is_own_goal && !team_id) {
+            return res.status(400).json({ error: 'team_id je obavezan za autogolove.' });
+        }
+
+        const newGoal = await Goal.insertGoal(match_id, player_id, minute, is_own_goal || false, team_id);
+        res.status(201).json({ message: 'Goal added successfully', goal: newGoal });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Failed to add goal' });
+    }
+};
+
+exports.updateGoal = async (req, res) => {
+    const goalId = req.params.goal_id;
+    try {
+        const { match_id, player_id, minute, is_own_goal, team_id } = req.body;
+        const updatedGoal = await Goal.updateGoal(goalId, minute, is_own_goal || false, player_id, team_id);
+        if (!updatedGoal) {
+            return res.status(404).json({ error: 'Goal not found' });
+        }
+        res.json({ message: 'Goal updated successfully', goal: updatedGoal });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Failed to update goal' });
+    }
+};
+
+exports.getGoals = async (req, res) => {
+    const matchId = req.query.match_id;
+    try {
+        const goals = await Goal.getGoalsByMatch(matchId);
+        res.json(goals);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Failed to fetch goals' });
+    }
+};
 
 
 
