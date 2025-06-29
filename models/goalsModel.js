@@ -77,7 +77,7 @@ exports.getGoalsByMatch = async (matchId) => {
     [matchId]
   );
   return result.rows;
-};*/
+};
 /*
 const pool = require('../db');
 
@@ -171,3 +171,4 @@ exports.getTopScorers = async () => {
   );
   return result.rows;
 };
+*/
