@@ -1,5 +1,5 @@
 const pool = require('../db');
-exports.insertGoal = async (matchId, playerId, goal_minute) => {
+/*exports.insertGoal = async (matchId, playerId, goal_minute) => {
   const result = await pool.query(
     `
     INSERT INTO goals (match_id, player_id, goal_minute)
@@ -9,7 +9,7 @@ exports.insertGoal = async (matchId, playerId, goal_minute) => {
     [matchId, playerId, goal_minute]
   );
   return result.rows[0];
-};
+};*/
 
 
 exports.updateGoal = async (goalId, goalMinute) => {
@@ -78,4 +78,15 @@ exports.getGoalsByMatch = async (matchId) => {
     [matchId]
   );
   return result.rows;
+};
+exports.insertGoal = async (matchId, playerId, goal_minute, isOwnGoal = false, teamId = null) => {
+  const result = await pool.query(
+    `
+    INSERT INTO goals (match_id, player_id, goal_minute, is_own_goal, team_id)
+    VALUES ($1, $2, $3, $4, $5)
+    RETURNING *
+    `,
+    [matchId, playerId, goal_minute, isOwnGoal, teamId]
+  );
+  return result.rows[0];
 };

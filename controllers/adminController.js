@@ -45,7 +45,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
 const Matches = require('../models/matchesModel');
 const Goals = require('../models/goalsModel');
 
-
+/*
 exports.addGoal = async (req, res) => {
   const { match_id, player_id, goal_minute } = req.body;
 
@@ -64,7 +64,7 @@ exports.addGoal = async (req, res) => {
     console.error("❌ Greška:", err);
     res.status(500).json({ error: err.message });
   }
-};
+};*/
 
 
 
@@ -1106,6 +1106,40 @@ exports.clearPenaltyScores = async (req, res) => {
   }
 };
 
+exports.addGoal = async (req, res) => {
+  const { match_id, player_id, goal_minute, is_own_goal, team_id } = req.body;
+
+  if (!match_id || !goal_minute) {
+    return res.status(400).json({ error: 'match_id i goal_minute su obavezni.' });
+  }
+
+  // Za regularne golove player_id je obavezan
+  if (!is_own_goal && !player_id) {
+    return res.status(400).json({ error: 'player_id je obavezan za regularne golove.' });
+  }
+
+  // Za autogolove team_id je obavezan
+  if (is_own_goal && !team_id) {
+    return res.status(400).json({ error: 'team_id je obavezan za autogolove.' });
+  }
+
+  try {
+    const newGoal = await Goals.insertGoal(
+      match_id, 
+      is_own_goal ? null : player_id,  // Za autogol player_id je null
+      goal_minute, 
+      is_own_goal || false, 
+      is_own_goal ? team_id : null     // Za autogol šaljemo team_id
+    );
+    
+    await Matches.updateMatchScores(match_id);
+    
+    res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
+  } catch (err) {
+    console.error("❌ Greška:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
 
 
 
