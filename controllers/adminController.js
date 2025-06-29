@@ -65,7 +65,7 @@ exports.addGoal = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };*/
-
+/*
 exports.addGoal = async (req, res) => {
   try {
     const { match_id, player_id, goal_minute, is_own_goal, team_id } = req.body;
@@ -106,7 +106,45 @@ exports.addGoal = async (req, res) => {
     console.error('Error in addGoal:', err);
     res.status(500).json({ error: 'Failed to add goal' });
   }
+};*/
+exports.addGoal = async (req, res) => {
+  try {
+    const { match_id, player_id, minute, is_own_goal, team_id } = req.body;
+    
+    console.log('Adding goal with data:', { match_id, player_id, minute, is_own_goal, team_id });
+    
+    if (!match_id || minute === undefined) {
+      return res.status(400).json({ error: 'match_id i minute su obavezni.' });
+    }
+
+    // For regular goals, player_id is required
+    if (!is_own_goal && !player_id) {
+      return res.status(400).json({ error: 'player_id je obavezan za regularne golove.' });
+    }
+
+    // For own goals, team_id is required
+    if (is_own_goal && !team_id) {
+      return res.status(400).json({ error: 'team_id je obavezan za autogolove.' });
+    }
+
+    // Call insertGoal - pošaljemo minute kao goal_minute
+    const newGoal = await Goal.insertGoal(
+      match_id, 
+      is_own_goal ? null : player_id,
+      minute,  // ovo će biti mapirano na goal_minute u bazi
+      is_own_goal || false, 
+      is_own_goal ? team_id : null
+    );
+    
+    console.log('Goal inserted successfully:', newGoal);
+    
+    res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
+  } catch (err) {
+    console.error('Error in addGoal:', err);
+    res.status(500).json({ error: 'Failed to add goal' });
+  }
 };
+
 
 
 const Cards = require('../models/cardsModel');
