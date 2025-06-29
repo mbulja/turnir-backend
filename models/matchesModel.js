@@ -368,7 +368,7 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
     client.release();
   }
 };
-
+/*
 exports.getMatchFullDetails = async (matchId) => {
   console.log('Fetching match details for ID:', matchId);
   
@@ -491,7 +491,7 @@ exports.getMatchFullDetails = async (matchId) => {
   return result;
 };
 
-
+*/
 
 exports.getPlayedMatchesForTeam = async (teamId) => {
   const result = await pool.query(`
@@ -739,6 +739,151 @@ exports.clearPenaltyScores = async (matchId) => {
   return result.rows[0];
 };
 
+exports.getMatchFullDetails = async (matchId) => {
+  console.log('Fetching match details for ID:', matchId);
+  
+  // Get basic match info with category
+  const matchResult = await pool.query(`
+    SELECT 
+      m.match_id,
+      m.match_date,
+      m.match_time,
+      m.status,
+      m.duration,
+      m.penalty_home,
+      m.penalty_away,
+      m.current_minute,
+      c.category_id,
+      c.name AS category_name,
+      r.round_name,
+      m.year,
+      t1.team_name as home_team_name,
+      t1.team_id as home_team_id,
+      t2.team_name as away_team_name,
+      t2.team_id as away_team_id
+    FROM matches m
+    JOIN categories c ON m.category_id = c.category_id
+    JOIN rounds r ON m.round_id = r.round_id
+    JOIN match_teams mt1 ON m.match_id = mt1.match_id
+    JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_id != mt1.team_id
+    JOIN teams t1 ON mt1.team_id = t1.team_id
+    JOIN teams t2 ON mt2.team_id = t2.team_id
+    WHERE m.match_id = $1
+    LIMIT 1
+  `, [matchId]);
+
+  if (matchResult.rows.length === 0) {
+    console.log('No match found for ID:', matchId);
+    return null;
+  }
+  
+  const match = matchResult.rows[0];
+  console.log('Match data retrieved:', match);
+
+  // UPDATED: Get goals with proper handling of own goals
+  const goalsResult = await pool.query(`
+    SELECT 
+      g.goal_id,
+      g.goal_minute AS minute,
+      g.is_own_goal,
+      CASE 
+        WHEN g.is_own_goal = true THEN 'Autogol'
+        ELSE p.first_name || ' ' || p.last_name
+      END as player_name,
+      CASE 
+        WHEN g.is_own_goal = true THEN 
+          (SELECT team_name FROM teams WHERE team_id = g.team_id)
+        ELSE 
+          (SELECT team_name FROM teams t 
+           JOIN player_teams pt ON t.team_id = pt.team_id 
+           WHERE pt.player_id = g.player_id)
+      END as team_name
+    FROM goals g
+    LEFT JOIN players p ON g.player_id = p.player_id
+    WHERE g.match_id = $1
+    ORDER BY g.goal_minute
+  `, [matchId]);
+
+  // Get cards with player details and minutes  
+  const cardsResult = await pool.query(`
+    SELECT 
+      c.card_id,
+      ct.name AS card_type,
+      c.minute,
+      p.first_name || ' ' || p.last_name as player_name,
+      t.team_name
+    FROM cards c
+    JOIN card_types ct ON c.card_type_id = ct.card_type_id
+    JOIN players p ON c.player_id = p.player_id
+    JOIN player_teams pt ON p.player_id = pt.player_id
+    JOIN teams t ON pt.team_id = t.team_id
+    WHERE c.match_id = $1
+    ORDER BY c.minute
+  `, [matchId]);
+
+  // Get players who played
+  const playersResult = await pool.query(`
+    SELECT 
+      p.player_id,
+      p.first_name,
+      p.last_name,
+      pt.team_id
+    FROM match_players mp
+    JOIN players p ON mp.player_id = p.player_id
+    JOIN player_teams pt ON p.player_id = pt.player_id
+    WHERE mp.match_id = $1
+    ORDER BY pt.team_id, p.first_name
+  `, [matchId]);
+
+  // UPDATED: Calculate scores including own goals
+  const homeScore = goalsResult.rows.filter(g => {
+    if (g.is_own_goal) {
+      // For own goals, the scoring team is the opposite of the team that made the own goal
+      return g.team_name !== match.home_team_name;
+    } else {
+      // For regular goals, count goals by home team players
+      return g.team_name === match.home_team_name;
+    }
+  }).length;
+
+  const awayScore = goalsResult.rows.filter(g => {
+    if (g.is_own_goal) {
+      // For own goals, the scoring team is the opposite of the team that made the own goal
+      return g.team_name !== match.away_team_name;
+    } else {
+      // For regular goals, count goals by away team players
+      return g.team_name === match.away_team_name;
+    }
+  }).length;
+
+  const result = {
+    match_id: match.match_id,
+    match_date: match.match_date,
+    match_time: match.match_time,
+    status: match.status,
+    duration: match.duration,
+    current_minute: match.current_minute,
+    penalty_home: match.penalty_home,
+    penalty_away: match.penalty_away,
+    category_id: match.category_id,
+    category_name: match.category_name,
+    round_name: match.round_name,
+    year: match.year,
+    home_team_name: match.home_team_name,
+    home_team_id: match.home_team_id,
+    away_team_name: match.away_team_name,
+    away_team_id: match.away_team_id,
+    home_score: homeScore,
+    away_score: awayScore,
+    goals: goalsResult.rows,
+    cards: cardsResult.rows,
+    players: playersResult.rows
+  };
+
+  console.log('Final result being returned:', result);
+  
+  return result;
+};
 
 
 

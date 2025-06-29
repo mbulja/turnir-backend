@@ -33,7 +33,7 @@ exports.getPlayersByTeam = async (req, res) => {
 
 const Goals = require('../models/goalsModel');
 
-exports.getGoalsByMatch = async (req, res) => {
+/*exports.getGoalsByMatch = async (req, res) => {
   const { match_id } = req.query;
 
   if (!match_id) {
@@ -47,7 +47,7 @@ exports.getGoalsByMatch = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dohvaćanju golova.' });
   }
-};
+};*/
 
 exports.getTopScorers = async (req, res) => {
   try {
@@ -297,6 +297,43 @@ exports.getMatchesByCategory = async (req, res) => {
   }
 };
 
+exports.getGoalsByMatch = async (req, res) => {
+  const { match_id } = req.query;
+
+  if (!match_id) {
+    return res.status(400).json({ error: 'match_id je obavezan parametar.' });
+  }
+
+  try {
+    const query = `
+      SELECT 
+        g.goal_id,
+        g.goal_minute as minute,
+        g.is_own_goal,
+        CASE 
+          WHEN g.is_own_goal = true THEN 'Autogol'
+          ELSE p.first_name || ' ' || p.last_name
+        END as player_name,
+        CASE 
+          WHEN g.is_own_goal = true THEN 
+            (SELECT team_name FROM teams WHERE team_id = g.team_id)
+          ELSE 
+            (SELECT team_name FROM teams t 
+             JOIN player_teams pt ON t.team_id = pt.team_id 
+             WHERE pt.player_id = g.player_id)
+        END as team_name
+      FROM goals g
+      LEFT JOIN players p ON g.player_id = p.player_id
+      WHERE g.match_id = $1
+      ORDER BY g.goal_minute
+    `;
+    const result = await pool.query(query, [match_id]);
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to retrieve goals by match' });
+  }
+};
 
 
 
