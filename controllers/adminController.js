@@ -45,7 +45,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
 const Matches = require('../models/matchesModel');
 const Goals = require('../models/goalsModel');
 
-
+/*
 exports.addGoal = async (req, res) => {
   const { match_id, player_id, goal_minute } = req.body;
 
@@ -64,7 +64,7 @@ exports.addGoal = async (req, res) => {
     console.error("❌ Greška:", err);
     res.status(500).json({ error: err.message });
   }
-};
+};*/
 
 
 const Cards = require('../models/cardsModel');
@@ -305,6 +305,7 @@ exports.changeMatchStatus = async (req, res) => {
 
 
 // Update goal
+/*
 exports.updateGoal = async (req, res) => {
   const goalId = req.params.goal_id;
   const { goal_minute } = req.body;
@@ -323,9 +324,11 @@ exports.updateGoal = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri ažuriranju gola.' });
   }
-};
+};*/
 
 // Delete goal
+// 
+/*
 exports.deleteGoal = async (req, res) => {
   const goalId = req.params.goal_id;
 
@@ -339,7 +342,7 @@ exports.deleteGoal = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri brisanju gola.' });
   }
-};
+};*/
 
 // Update card
 exports.updateCard = async (req, res) => {
@@ -1091,6 +1094,83 @@ exports.clearPenaltyScores = async (req, res) => {
     res.status(500).json({ error: 'Failed to clear penalty scores' });
   }
 };
+
+exports.addGoal = async (req, res) => {
+  const { match_id, player_id, goal_minute, is_own_goal, team_id } = req.body;
+
+  if (!match_id || !goal_minute) {
+    return res.status(400).json({ error: 'match_id i goal_minute su obavezni.' });
+  }
+
+  if (!is_own_goal && !player_id) {
+    return res.status(400).json({ error: 'player_id je obavezan za regularne golove.' });
+  }
+
+  if (is_own_goal && !team_id) {
+    return res.status(400).json({ error: 'team_id je obavezan za autogolove.' });
+  }
+
+  try {
+    const newGoal = await Goal.addGoal(match_id, player_id, goal_minute, is_own_goal || false, team_id);
+    
+    // Always update match scores after adding a goal
+    await Match.updateMatchScores(match_id);
+    
+    res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
+  } catch (err) {
+    console.error("❌ Greška:", err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.updateGoal = async (req, res) => {
+  const goalId = req.params.goal_id;
+  const { match_id, player_id, goal_minute, is_own_goal, team_id } = req.body;
+
+  if (!goal_minute) {
+    return res.status(400).json({ error: 'goal_minute je obavezno.' });
+  }
+
+  try {
+    const updatedGoal = await Goal.updateGoal(goalId, match_id, player_id, goal_minute, is_own_goal || false, team_id);
+    if (!updatedGoal) {
+      return res.status(404).json({ error: 'Gol nije pronađen.' });
+    }
+    
+    // Update match scores after updating goal
+    await Match.updateMatchScores(match_id);
+    
+    res.json({ message: 'Gol ažuriran.', goal: updatedGoal });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju gola.' });
+  }
+};
+
+exports.deleteGoal = async (req, res) => {
+  const goalId = req.params.goal_id;
+
+  try {
+    // Get match_id before deleting to update scores later
+    const goalResult = await pool.query('SELECT match_id FROM goals WHERE goal_id = $1', [goalId]);
+    
+    const deletedGoal = await Goal.deleteGoal(goalId);
+    if (!deletedGoal) {
+      return res.status(404).json({ error: 'Gol nije pronađen.' });
+    }
+    
+    // Update match scores after deleting goal
+    if (goalResult.rows.length > 0) {
+      await Match.updateMatchScores(goalResult.rows[0].match_id);
+    }
+    
+    res.json({ message: 'Gol obrisan.', goal: deletedGoal });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju gola.' });
+  }
+};
+
 
 
 
