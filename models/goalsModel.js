@@ -79,7 +79,7 @@ exports.getGoalsByMatch = async (matchId) => {
   return result.rows;
 };*/
 const pool = require('../db');
-
+/*
 exports.insertGoal = async (matchId, playerId, goalMinute, isOwnGoal = false, teamId = null) => {
   const result = await pool.query(
     `
@@ -90,6 +90,23 @@ exports.insertGoal = async (matchId, playerId, goalMinute, isOwnGoal = false, te
     [matchId, isOwnGoal ? null : playerId, goalMinute, isOwnGoal, teamId]
   );
   return result.rows[0];
+};*/
+const insertGoal = async (match_id, player_id, minute, is_own_goal, team_id) => {
+  try {
+    const query = `
+      INSERT INTO goals (match_id, player_id, minute, is_own_goal, team_id) 
+      VALUES ($1, $2, $3, $4, $5) 
+      RETURNING *
+    `;
+    
+    const values = [match_id, player_id, minute, is_own_goal, team_id];
+    const result = await pool.query(query, values);
+    
+    return result.rows[0];
+  } catch (error) {
+    console.error('Error inserting goal:', error);
+    throw error;
+  }
 };
 
 exports.updateGoal = async (goalId, goalMinute, isOwnGoal = false, playerId = null, teamId = null) => {
