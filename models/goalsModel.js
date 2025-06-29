@@ -65,7 +65,7 @@ exports.getTopScorers = async () => {
   );
   return result.rows;
 };
-/*
+
 exports.getGoalsByMatch = async (matchId) => {
   const result = await pool.query(
     `SELECT g.*, p.first_name, p.last_name, t.team_name 
@@ -89,32 +89,5 @@ exports.insertGoal = async (matchId, playerId, goal_minute, isOwnGoal = false, t
     [matchId, playerId, goal_minute, isOwnGoal, teamId]
   );
   return result.rows[0];
-};*/
-exports.getGoalsByMatch = async (matchId) => {
-  const result = await pool.query(
-    `SELECT 
-      g.*,
-      p.first_name,
-      p.last_name,
-      CASE 
-        WHEN g.is_own_goal = true THEN
-          CASE 
-            WHEN pt.team_id = m.home_team_id THEN away_team.team_name
-            ELSE home_team.team_name
-          END
-        ELSE pt_team.team_name
-      END as team_name
-     FROM goals g 
-     JOIN players p ON g.player_id = p.player_id 
-     JOIN player_teams pt ON p.player_id = pt.player_id 
-     JOIN matches m ON g.match_id = m.match_id
-     JOIN teams pt_team ON pt.team_id = pt_team.team_id
-     JOIN teams home_team ON m.home_team_id = home_team.team_id
-     JOIN teams away_team ON m.away_team_id = away_team.team_id
-     WHERE g.match_id = $1 
-     ORDER BY g.goal_minute`,
-    [matchId]
-  );
-  return result.rows;
 };
 
