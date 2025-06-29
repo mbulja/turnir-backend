@@ -45,7 +45,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
 const Matches = require('../models/matchesModel');
 const Goals = require('../models/goalsModel');
 
-/*
+
 exports.addGoal = async (req, res) => {
   const { match_id, player_id, goal_minute } = req.body;
 
@@ -64,86 +64,10 @@ exports.addGoal = async (req, res) => {
     console.error("❌ Greška:", err);
     res.status(500).json({ error: err.message });
   }
-};*/
-/*
-exports.addGoal = async (req, res) => {
-  try {
-    const { match_id, player_id, goal_minute, is_own_goal, team_id } = req.body;
-    
-    console.log('Adding goal with data:', { match_id, player_id, goal_minute, is_own_goal, team_id });
-    
-    if (!match_id || goal_minute === undefined) {
-      return res.status(400).json({ error: 'match_id i goal_minute su obavezni.' });
-    }
-
-    // For regular goals, player_id is required
-    if (!is_own_goal && !player_id) {
-      return res.status(400).json({ error: 'player_id je obavezan za regularne golove.' });
-    }
-
-    // For own goals, team_id is required
-    if (is_own_goal && !team_id) {
-      return res.status(400).json({ error: 'team_id je obavezan za autogolove.' });
-    }
-
-    // Call insertGoal with proper parameters for own goals
-    const newGoal = await Goals.insertGoal(
-      match_id, 
-      is_own_goal ? null : player_id,  // player_id should be null for own goals
-      goal_minute, 
-      is_own_goal || false, 
-      is_own_goal ? team_id : null     // team_id should be set for own goals
-    );
-    
-    console.log('Goal inserted successfully:', newGoal);
-    
-    // Always update match scores after adding a goal
-    const Matches = require('../models/matchesModel');
-    await Matches.updateMatchScores(match_id);
-    
-    res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
-  } catch (err) {
-    console.error('Error in addGoal:', err);
-    res.status(500).json({ error: 'Failed to add goal' });
-  }
-};*/
-exports.addGoal = async (req, res) => {
-  try {
-    const { match_id, player_id, minute, is_own_goal, team_id } = req.body;
-    
-    console.log('Adding goal with data:', { match_id, player_id, minute, is_own_goal, team_id });
-    
-    if (!match_id || minute === undefined) {
-      return res.status(400).json({ error: 'match_id i minute su obavezni.' });
-    }
-
-    // For regular goals, player_id is required
-    if (!is_own_goal && !player_id) {
-      return res.status(400).json({ error: 'player_id je obavezan za regularne golove.' });
-    }
-
-    // For own goals, team_id is required
-    if (is_own_goal && !team_id) {
-      return res.status(400).json({ error: 'team_id je obavezan za autogolove.' });
-    }
-
-    // Call insertGoal - pošaljemo minute kao goal_minute
-    const newGoal = await Goal.insertGoal(
-      match_id, 
-      is_own_goal ? null : player_id,
-      minute,  // ovo će biti mapirano na goal_minute u bazi
-      is_own_goal || false, 
-      is_own_goal ? team_id : null
-    );
-    
-    console.log('Goal inserted successfully:', newGoal);
-    
-    res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
-  } catch (err) {
-    console.error('Error in addGoal:', err);
-    res.status(500).json({ error: 'Failed to add goal' });
-  }
 };
+
+
+
 
 
 
@@ -385,7 +309,7 @@ exports.changeMatchStatus = async (req, res) => {
 
 
 // Update goal
-/*
+
 exports.updateGoal = async (req, res) => {
   const goalId = req.params.goal_id;
   const { goal_minute } = req.body;
@@ -404,25 +328,12 @@ exports.updateGoal = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri ažuriranju gola.' });
   }
-};*/
-exports.updateGoal = async (req, res) => {
-  const goalId = req.params.goal_id;
-  try {
-    const { goal_minute, is_own_goal, player_id, team_id } = req.body;
-    const updatedGoal = await Goals.updateGoal(goalId, goal_minute, is_own_goal || false, player_id, team_id);
-    if (!updatedGoal) {
-      return res.status(404).json({ error: 'Goal not found' });
-    }
-    res.json({ message: 'Goal updated successfully', goal: updatedGoal });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to update goal' });
-  }
 };
+
 
 // Delete goal
 // 
-/*
+
 exports.deleteGoal = async (req, res) => {
   const goalId = req.params.goal_id;
 
@@ -436,22 +347,10 @@ exports.deleteGoal = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri brisanju gola.' });
   }
-};*/
-
-
-exports.deleteGoal = async (req, res) => {
-  const goalId = req.params.goal_id;
-  try {
-    const deletedGoal = await Goals.deleteGoal(goalId);
-    if (!deletedGoal) {
-      return res.status(404).json({ error: 'Goal not found' });
-    }
-    res.json({ message: 'Goal deleted successfully', goal: deletedGoal });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to delete goal' });
-  }
 };
+
+
+
 
 
 // Update card
@@ -1118,7 +1017,7 @@ exports.deleteMatch = async (req, res) => {
 };
 
 // Dodaj ove dvije funkcije u adminController.js:
-/*
+
 exports.getGoals = async (req, res) => {
   const matchId = req.query.match_id;
 
@@ -1133,18 +1032,9 @@ exports.getGoals = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dohvaćanju golova.' });
   }
-};*/
-
-exports.getGoals = async (req, res) => {
-  const matchId = req.query.match_id;
-  try {
-    const goals = await Goals.getGoalsByMatch(matchId);
-    res.json(goals);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Failed to fetch goals' });
-  }
 };
+
+
 
 exports.getCards = async (req, res) => {
   const matchId = req.query.match_id;
