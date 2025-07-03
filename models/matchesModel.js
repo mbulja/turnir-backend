@@ -100,12 +100,17 @@ exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2
     );
 
     const matchId = matchResult.rows[0].match_id;
-
-    await client.query(
+//NADODANO SADA
+    /*await client.query(
       `INSERT INTO match_teams (match_id, team_id)
        VALUES ($1, $2), ($1, $3)`,
       [matchId, team1Id, team2Id]
-    );
+    );*/
+    await client.query(
+  `INSERT INTO match_teams (match_id, team_id, team_order)
+   VALUES ($1, $2, 1), ($1, $3, 2)`,
+  [matchId, team1Id, team2Id]
+);
 
     await client.query('COMMIT');
     return { match_id: matchId };
@@ -764,8 +769,8 @@ exports.getMatchFullDetails = async (matchId) => {
     FROM matches m
     JOIN categories c ON m.category_id = c.category_id
     JOIN rounds r ON m.round_id = r.round_id
-    JOIN match_teams mt1 ON m.match_id = mt1.match_id
-    JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_id != mt1.team_id
+    JOIN match_teams mt1 ON m.match_id = mt1.match_id AND mt1.team_order = 1
+JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_order = 2
     JOIN teams t1 ON mt1.team_id = t1.team_id
     JOIN teams t2 ON mt2.team_id = t2.team_id
     WHERE m.match_id = $1
