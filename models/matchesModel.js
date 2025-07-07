@@ -586,7 +586,7 @@ exports.updateMatchScores = async (matchId) => {
   } finally {
     client.release();
   }
-};*/
+};*//*7.7.
 exports.updateMatchScores = async (matchId) => {
   const client = await pool.connect();
 
@@ -650,6 +650,84 @@ exports.updateMatchScores = async (matchId) => {
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};*/
+exports.updateMatchScores = async (matchId) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    // Dohvati timove iz utakmice
+    const matchTeamsRes = await client.query(
+      'SELECT team_id FROM match_teams WHERE match_id = $1 ORDER BY team_id',
+      [matchId]
+    );
+
+    const matchTeams = matchTeamsRes.rows.map(row => row.team_id);
+    console.log('Teams in match:', matchTeams);
+
+    // Inicijaliziraj score na 0 za sve timove
+    const scores = {};
+    matchTeams.forEach(teamId => scores[teamId] = 0);
+
+    // Prebroji regularne golove po timu
+    const regularGoalsRes = await client.query(`
+      SELECT pt.team_id, COUNT(*) AS goal_count
+      FROM goals g
+      JOIN players p ON g.player_id = p.player_id
+      JOIN player_teams pt ON p.player_id = pt.player_id
+      WHERE g.match_id = $1 AND (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
+      GROUP BY pt.team_id
+    `, [matchId]);
+
+    console.log('Regular goals:', regularGoalsRes.rows);
+
+    // Dodaj regularne golove
+    regularGoalsRes.rows.forEach(row => {
+      scores[row.team_id] = parseInt(row.goal_count, 10);
+    });
+
+    // Prebroji autogolove i dodijeli ih protivničkoj ekipi
+    const ownGoalsRes = await client.query(`
+      SELECT team_id, COUNT(*) AS own_goal_count
+      FROM goals
+      WHERE match_id = $1 AND is_own_goal = TRUE
+      GROUP BY team_id
+    `, [matchId]);
+
+    console.log('Own goals:', ownGoalsRes.rows);
+
+    // Za svaki autogol, dodijeli ga protivničkoj ekipi
+    ownGoalsRes.rows.forEach(row => {
+      const ownGoalTeamId = row.team_id;
+      // Pronađi protivnički tim
+      const opposingTeamId = matchTeams.find(teamId => teamId !== ownGoalTeamId);
+      if (opposingTeamId) {
+        scores[opposingTeamId] += parseInt(row.own_goal_count, 10);
+        console.log(`Own goal by team ${ownGoalTeamId} gives ${row.own_goal_count} points to team ${opposingTeamId}`);
+      }
+    });
+
+    console.log('Final scores:', scores);
+
+    // Updateaj score za svaki tim u match_teams
+    for (const teamId of matchTeams) {
+      await client.query(`
+        UPDATE match_teams
+        SET score = $1
+        WHERE match_id = $2 AND team_id = $3
+      `, [scores[teamId], matchId, teamId]);
+    }
+
+    await client.query('COMMIT');
+    console.log('Match scores updated successfully');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Error updating match scores:', err);
     throw err;
   } finally {
     client.release();
