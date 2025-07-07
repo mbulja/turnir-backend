@@ -537,7 +537,7 @@ exports.getNextMatchForTeam = async (teamId) => {
 
   return result.rows[0] || null;
 };
-/*7.7
+
 exports.updateMatchScores = async (matchId) => {
   const client = await pool.connect();
 
@@ -586,7 +586,7 @@ exports.updateMatchScores = async (matchId) => {
   } finally {
     client.release();
   }
-};*//*7.7.
+};/*7.7.
 exports.updateMatchScores = async (matchId) => {
   const client = await pool.connect();
 
@@ -654,7 +654,7 @@ exports.updateMatchScores = async (matchId) => {
   } finally {
     client.release();
   }
-};*/
+};*//*7-7
 exports.updateMatchScores = async (matchId) => {
   const client = await pool.connect();
 
@@ -733,7 +733,7 @@ exports.updateMatchScores = async (matchId) => {
     client.release();
   }
 };
-
+*/
 
 exports.updateMatchStatus = async (matchId, status) => {
   const result = await pool.query(
