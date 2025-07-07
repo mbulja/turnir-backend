@@ -1142,5 +1142,44 @@ exports.addGoal = async (req, res) => {
 };
 
 
+// Funkcija za kreiranje dummy igrača za sve postojeće timove
+exports.createDummyPlayersForAllTeams = async (req, res) => {
+  try {
+    const teams = await pool.query('SELECT team_id FROM teams');
+    
+    for (const team of teams.rows) {
+      // Provjeri postoji li već dummy igrač za ovaj tim
+      const existingDummy = await pool.query(
+        `
+        SELECT p.player_id 
+        FROM players p 
+        JOIN player_teams pt ON p.player_id = pt.player_id 
+        WHERE pt.team_id = $1 AND p.is_dummy_player = TRUE
+        `,
+        [team.team_id]
+      );
+      
+      if (existingDummy.rows.length === 0) {
+        await Players.createDummyPlayer(team.team_id);
+      }
+    }
+    
+    res.json({ message: 'Dummy igrači kreirani za sve timove' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri kreiranju dummy igrača' });
+  }
+};
+
+exports.getPlayersByTeamAdmin = async (req, res) => {
+  const teamId = req.params.team_id;
+  try {
+    const players = await Players.getPlayersByTeamAdmin(teamId);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju igrača tima.' });
+  }
+};
 
 

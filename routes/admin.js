@@ -51,6 +51,8 @@ router.get('/cards', authenticateAdmin, adminController.getCards);
 router.get('/verify-token', authenticateAdmin, adminController.verifyToken);
 router.put('/match/:id/penalties', authenticateAdmin, adminController.addPenaltyScores);
 router.delete('/match/:id/penalties', authenticateAdmin, adminController.clearPenaltyScores);
+router.post('/create-dummy-players', authenticateAdmin, adminController.createDummyPlayersForAllTeams);
+router.get('/teams/:team_id/players', authenticateAdmin, adminController.getPlayersByTeamAdmin);
 module.exports = router;
 
 
