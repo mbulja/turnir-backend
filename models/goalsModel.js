@@ -41,7 +41,7 @@ exports.getTopScorersByCategory = async (categoryId) => {
     JOIN goals g ON p.player_id = g.player_id
     JOIN player_teams pt ON p.player_id = pt.player_id
     JOIN teams t ON pt.team_id = t.team_id
-    WHERE t.category_id = $1
+    WHERE t.category_id = $1 AND p.first_name NOT ILIKE '%autogol%'
     GROUP BY p.player_id, p.first_name, p.last_name, t.team_name
     ORDER BY goals_scored DESC
     `,
@@ -57,10 +57,11 @@ exports.getTopScorers = async () => {
       p.first_name,
       p.last_name,
       COUNT(g.goal_id) AS goals_scored
-    FROM players p
-    JOIN goals g ON p.player_id = g.player_id
-    GROUP BY p.player_id, p.first_name, p.last_name
-    ORDER BY goals_scored DESC
+      FROM players p
+      JOIN goals g ON p.player_id = g.player_id
+      WHERE p.first_name NOT ILIKE '%autogol%'
+      GROUP BY p.player_id, p.first_name, p.last_name
+      ORDER BY goals_scored DESC
     `
   );
   return result.rows;
