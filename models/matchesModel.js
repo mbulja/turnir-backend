@@ -537,7 +537,7 @@ exports.getNextMatchForTeam = async (teamId) => {
 
   return result.rows[0] || null;
 };
-
+/*7.7
 exports.updateMatchScores = async (matchId) => {
   const client = await pool.connect();
 
@@ -586,7 +586,76 @@ exports.updateMatchScores = async (matchId) => {
   } finally {
     client.release();
   }
+};*/
+exports.updateMatchScores = async (matchId) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    // Prebroji regularne golove po timu
+    const regularGoalsRes = await client.query(`
+      SELECT pt.team_id, COUNT(*) AS goal_count
+      FROM goals g
+      JOIN players p ON g.player_id = p.player_id
+      JOIN player_teams pt ON p.player_id = pt.player_id
+      WHERE g.match_id = $1 AND (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
+      GROUP BY pt.team_id
+    `, [matchId]);
+
+    // Prebroji autogolove - tim koji je zabio autogol "daje" gol protivniku
+    const ownGoalsRes = await client.query(`
+      SELECT 
+        CASE 
+          WHEN mt1.team_id = g.team_id THEN mt2.team_id
+          ELSE mt1.team_id
+        END as beneficiary_team_id,
+        COUNT(*) AS goal_count
+      FROM goals g
+      JOIN match_teams mt1 ON g.match_id = mt1.match_id
+      JOIN match_teams mt2 ON g.match_id = mt2.match_id AND mt2.team_id != mt1.team_id
+      WHERE g.match_id = $1 AND g.is_own_goal = TRUE
+      GROUP BY beneficiary_team_id
+    `, [matchId]);
+
+    // Dohvati timove iz utakmice
+    const matchTeamsRes = await client.query(
+      'SELECT team_id FROM match_teams WHERE match_id = $1',
+      [matchId]
+    );
+
+    const matchTeams = matchTeamsRes.rows.map(row => row.team_id);
+    const scores = {};
+    matchTeams.forEach(teamId => scores[teamId] = 0);
+
+    // Dodaj regularne golove
+    regularGoalsRes.rows.forEach(row => {
+      scores[row.team_id] = parseInt(row.goal_count, 10);
+    });
+
+    // Dodaj autogolove
+    ownGoalsRes.rows.forEach(row => {
+      scores[row.beneficiary_team_id] += parseInt(row.goal_count, 10);
+    });
+
+    // Updateaj score za svaki tim
+    for (const teamId of matchTeams) {
+      await client.query(`
+        UPDATE match_teams
+        SET score = $1
+        WHERE match_id = $2 AND team_id = $3
+      `, [scores[teamId], matchId, teamId]);
+    }
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 };
+
 
 exports.updateMatchStatus = async (matchId, status) => {
   const result = await pool.query(
