@@ -61,18 +61,21 @@ exports.getTopScorersByCategory = async (categoryId) => {
     try {
         const result = await pool.query(
             `
-            SELECT 
-                p.player_id,
-                p.first_name,
-                p.last_name,
-                COUNT(g.goal_id) AS goals
-            FROM players p
-            JOIN goals g ON p.player_id = g.player_id
-            JOIN matches m ON g.match_id = m.match_id
-            WHERE m.category_id = $1 AND p.first_name NOT ILIKE '%autogol%'
-            GROUP BY p.player_id, p.first_name, p.last_name
-            ORDER BY goals DESC
-            LIMIT 10;
+           SELECT 
+    p.player_id,
+    p.first_name,
+    p.last_name,
+    t.team_name,
+    COUNT(g.goal_id) AS goals
+FROM players p
+JOIN goals g ON p.player_id = g.player_id
+JOIN player_teams pt ON p.player_id = pt.player_id
+JOIN teams t ON pt.team_id = t.team_id
+JOIN matches m ON g.match_id = m.match_id
+WHERE m.category_id = $1 AND p.first_name NOT ILIKE '%autogol%'
+GROUP BY p.player_id, p.first_name, p.last_name, t.team_name
+ORDER BY goals DESC
+
             `,
             [categoryId]
         );
