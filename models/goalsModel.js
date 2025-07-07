@@ -27,7 +27,7 @@ exports.deleteGoal = async (goalId) => {
   );
   return result.rows[0];
 };
-
+/* zakomentirano 7.7
 exports.getTopScorersByCategory = async (categoryId) => {
   const result = await pool.query(
     `
@@ -64,7 +64,7 @@ exports.getTopScorers = async () => {
     `
   );
   return result.rows;
-};
+};*/
 
 exports.getGoalsByMatch = async (matchId) => {
   const result = await pool.query(

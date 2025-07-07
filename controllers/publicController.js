@@ -130,7 +130,7 @@ exports.getMatchesByTournament = async (req, res) => {
     res.status(500).json({ error: "Greška pri dohvaćanju utakmica." });
   }
 };
-
+/* zakomentirano 7.7
 exports.getPlayersByTeam = async (req, res) => {
   const { team_id } = req.params;
 
@@ -141,7 +141,19 @@ exports.getPlayersByTeam = async (req, res) => {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dohvaćanju igrača.' });
   }
-};
+};*/
+
+exports.getPlayersByTeam = async (req, res) => {
+    const { team_id } = req.params;
+    try {
+      const players = await Players.getPlayersByTeamPublic(team_id);
+      res.json(players);
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Failed to retrieve players by team' });
+    }
+  }
+
 
 exports.searchPlayers = async (req, res) => {
   const { team_id, query } = req.query;
@@ -334,16 +346,6 @@ exports.getGoalsByMatch = async (req, res) => {
     res.status(500).json({ error: 'Failed to retrieve goals by match' });
   }
 };
-
-
-
-
-
-
-
-
-
-
 
 
 
