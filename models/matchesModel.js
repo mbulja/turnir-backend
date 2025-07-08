@@ -911,8 +911,8 @@ exports.getMatchFullDetails = async (matchId) => {
     FROM matches m
     JOIN categories c ON m.category_id = c.category_id
     JOIN rounds r ON m.round_id = r.round_id
-JOIN match_teams mt1 ON m.match_id = mt1.match_id
-JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_id != mt1.team_id
+JOIN match_teams mt1 ON m.match_id = mt1.match_id AND mt1.team_order = 1
+JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_order = 2
     JOIN teams t1 ON mt1.team_id = t1.team_id
     JOIN teams t2 ON mt2.team_id = t2.team_id
     WHERE m.match_id = $1
