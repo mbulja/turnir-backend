@@ -5,7 +5,19 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
+
+// Cloudinary konfiguracija
+const cloudinary = require('cloudinary').v2;
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET
+});
+
+
 // Configure multer for file uploads
+/* zakomentirano 9.7.
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     const uploadPath = path.join(__dirname, '../uploads2');
@@ -21,9 +33,25 @@ const storage = multer.diskStorage({
     console.log('Generated filename:', uniqueName);
     cb(null, uniqueName);
   }
+});*/
+
+// Configure multer for file uploads with memory storage for Cloudinary
+const storage = multer.memoryStorage();
+
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith('image/')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only images are allowed!'), false);
+    }
+  }
 });
 
 
+/* zakomentirano 7.7
 const upload = multer({ 
   storage: storage,
   fileFilter: (req, file, cb) => {
@@ -35,7 +63,7 @@ const upload = multer({
     }
   },
   limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
-});
+});*/
 
 
 
@@ -847,6 +875,7 @@ exports.deleteNews = async (req, res) => {
 
 // Upload endpoint
 // Upload endpoint with enhanced debugging
+/*komentar 7.9
 exports.uploadImage = async (req, res) => {
   try {
     console.log('=== UPLOAD DEBUG START ===');
@@ -914,6 +943,60 @@ exports.uploadImage = async (req, res) => {
   }
 };
 
+*/
+// Upload endpoint with Cloudinary
+exports.uploadImage = async (req, res) => {
+  try {
+    console.log('=== CLOUDINARY UPLOAD DEBUG START ===');
+    
+    const folder = req.body.folder || 'general';
+    
+    // Map folder names for better organization
+    const folderMapping = {
+      'team-photos': 'team_photos',
+      'sponsors-photos': 'sponsor_photos', 
+      'news-images': 'news_images',
+      'general': 'general'
+    };
+    
+    const cloudinaryFolder = `turnir_podstrana/${folderMapping[folder] || 'general'}`;
+    
+    console.log('Uploading to folder:', cloudinaryFolder);
+    
+    // Upload to Cloudinary using buffer
+    const uploadResult = await new Promise((resolve, reject) => {
+      cloudinary.uploader.upload_stream(
+        {
+          folder: cloudinaryFolder,
+          resource_type: 'image',
+          transformation: [
+            { quality: 'auto' },
+            { fetch_format: 'auto' }
+          ]
+        },
+        (error, result) => {
+          if (error) {
+            console.error('Cloudinary upload error:', error);
+            reject(error);
+          } else {
+            resolve(result);
+          }
+        }
+      ).end(req.file.buffer);
+    });
+    
+    console.log('Cloudinary upload successful:', uploadResult.secure_url);
+    console.log('=== CLOUDINARY UPLOAD DEBUG END ===');
+    
+    res.json({ 
+      message: 'Image uploaded successfully',
+      imagePath: uploadResult.secure_url
+    });
+  } catch (error) {
+    console.error('Upload error:', error);
+    res.status(500).json({ error: 'Failed to upload image' });
+  }
+};
 
 // Export the upload middleware
 exports.uploadMiddleware = upload.single('image');
