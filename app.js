@@ -34,7 +34,7 @@ function getImageContentType(url) {
   return 'image/jpeg';
 }
 
-// Poboljšano serviranje statičkih datoteka s headers za mobile
+// Serviranje statičkih datoteka s headers za mobile
 app.use('/uploads2', (req, res, next) => {
   // Omogući cross-origin zahtjeve za slike
   res.header('Access-Control-Allow-Origin', '*');
@@ -48,9 +48,9 @@ app.use('/uploads2', (req, res, next) => {
   }
   
   next();
-}, express.static(path.join(__dirname, '/uploads2')));
-console.log('Static files path:', path.join(__dirname, '/uploads2'));
-app.use('/uploads2', express.static(path.join(__dirname, '/uploads2')));
+}, express.static(path.join(__dirname, 'uploads2')));
+
+console.log('Static files path:', path.join(__dirname, 'uploads2'));
 
 app.use('/api/public', publicRoutes);
 app.use('/api/admin', adminRoutes); 
