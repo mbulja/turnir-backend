@@ -79,7 +79,7 @@ exports.getMatchesByTournament = async (year, categoryId = null) => {
     throw err;
   }
 };
-
+/*zakomentirano 11.7
 exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2Id, categoryId, duration) => {
   const client = await pool.connect();
 
@@ -104,6 +104,46 @@ exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2
     await client.query(
       `INSERT INTO match_teams (match_id, team_id)
        VALUES ($1, $2), ($1, $3)`,
+      [matchId, team1Id, team2Id]
+    );
+
+    await client.query('COMMIT');
+    return { match_id: matchId };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Insert match error:', err);
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+*/
+//nova stavljena 11.7
+exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2Id, categoryId, duration) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    console.log('Inserting match with duration:', duration, 'type:', typeof duration);
+
+    // Ensure duration is a valid number, default to 30 if not provided or invalid
+    const validDuration = duration && !isNaN(Number(duration)) ? Number(duration) : 30;
+    console.log('Valid duration after processing:', validDuration);
+
+    const matchResult = await client.query(
+      `INSERT INTO matches (match_date, match_time, round_id, status, year, category_id, duration)
+       VALUES ($1, $2, $3, 'zakazana', $4, $5, $6)
+       RETURNING match_id`,
+      [matchDate, matchTime, roundId, year, categoryId, validDuration]
+    );
+
+    const matchId = matchResult.rows[0].match_id;
+
+    // NOVA LINIJA: Dodaj team_order (0 = domaći, 1 = gostujući)
+    await client.query(
+      `INSERT INTO match_teams (match_id, team_id, team_order)
+       VALUES ($1, $2, 0), ($1, $3, 1)`,
       [matchId, team1Id, team2Id]
     );
 
@@ -885,7 +925,7 @@ exports.clearPenaltyScores = async (matchId) => {
   );
   return result.rows[0];
 };
-
+/* zakomenitrano 11.7
 exports.getMatchFullDetails = async (matchId) => {
   console.log('Fetching match details for ID:', matchId);
   
@@ -1031,8 +1071,129 @@ JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_id != mt1.team_id
   
   return result;
 };
+*/
+//stavljena 11.7
+exports.getMatchFullDetails = async (matchId) => {
+  console.log('Fetching match details for ID:', matchId);
+  
+  // Get basic match info with category using team_order
+  const matchResult = await pool.query(`
+    SELECT 
+      m.match_id,
+      m.match_date,
+      m.match_time,
+      m.status,
+      m.duration,
+      m.penalty_home,
+      m.penalty_away,
+      m.current_minute,
+      c.category_id,
+      c.name AS category_name,
+      r.round_name,
+      m.year,
+      t1.team_name as home_team_name,
+      t1.team_id as home_team_id,
+      t2.team_name as away_team_name,
+      t2.team_id as away_team_id
+    FROM matches m
+    JOIN categories c ON m.category_id = c.category_id
+    JOIN rounds r ON m.round_id = r.round_id
+    JOIN match_teams mt1 ON m.match_id = mt1.match_id AND mt1.team_order = 0
+    JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_order = 1
+    JOIN teams t1 ON mt1.team_id = t1.team_id
+    JOIN teams t2 ON mt2.team_id = t2.team_id
+    WHERE m.match_id = $1
+    LIMIT 1
+  `, [matchId]);
 
+  if (matchResult.rows.length === 0) {
+    console.log('No match found for ID:', matchId);
+    return null;
+  }
+  
+  const match = matchResult.rows[0];
+  console.log('Match data retrieved:', match);
+  console.log('Duration from database:', match.duration, 'type:', typeof match.duration);
 
+  // Get goals with player details and minutes
+  const goalsResult = await pool.query(`
+    SELECT 
+      g.goal_id,
+      g.goal_minute AS minute,
+      p.first_name || ' ' || p.last_name as player_name,
+      t.team_name
+    FROM goals g
+    JOIN players p ON g.player_id = p.player_id
+    JOIN player_teams pt ON p.player_id = pt.player_id
+    JOIN teams t ON pt.team_id = t.team_id
+    WHERE g.match_id = $1
+    ORDER BY g.goal_minute
+  `, [matchId]);
+
+  // Get cards with player details and minutes  
+  const cardsResult = await pool.query(`
+    SELECT 
+      c.card_id,
+      ct.name AS card_type,
+      c.minute,
+      p.first_name || ' ' || p.last_name as player_name,
+      t.team_name
+    FROM cards c
+    JOIN card_types ct ON c.card_type_id = ct.card_type_id
+    JOIN players p ON c.player_id = p.player_id
+    JOIN player_teams pt ON p.player_id = pt.player_id
+    JOIN teams t ON pt.team_id = t.team_id
+    WHERE c.match_id = $1
+    ORDER BY c.minute
+  `, [matchId]);
+
+  // Get players who played
+  const playersResult = await pool.query(`
+    SELECT 
+      p.player_id,
+      p.first_name,
+      p.last_name,
+      pt.team_id
+    FROM match_players mp
+    JOIN players p ON mp.player_id = p.player_id
+    JOIN player_teams pt ON p.player_id = pt.player_id
+    WHERE mp.match_id = $1
+    ORDER BY pt.team_id, p.first_name
+  `, [matchId]);
+
+  // Calculate scores
+  const homeScore = goalsResult.rows.filter(g => g.team_name === match.home_team_name).length;
+  const awayScore = goalsResult.rows.filter(g => g.team_name === match.away_team_name).length;
+
+  const result = {
+    match_id: match.match_id,
+    match_date: match.match_date,
+    match_time: match.match_time,
+    status: match.status,
+    duration: match.duration,
+    current_minute: match.current_minute,
+    penalty_home: match.penalty_home,
+    penalty_away: match.penalty_away,
+    category_id: match.category_id,
+    category_name: match.category_name,
+    round_name: match.round_name,
+    year: match.year,
+    home_team_name: match.home_team_name,
+    home_team_id: match.home_team_id,
+    away_team_name: match.away_team_name,
+    away_team_id: match.away_team_id,
+    home_score: homeScore,
+    away_score: awayScore,
+    goals: goalsResult.rows,
+    cards: cardsResult.rows,
+    players: playersResult.rows
+  };
+
+  console.log('Final result being returned:', result);
+  console.log('Duration in final result:', result.duration);
+  
+  return result;
+};
 
 
 
