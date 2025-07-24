@@ -53,6 +53,7 @@ router.put('/match/:id/penalties', authenticateAdmin, adminController.addPenalty
 router.delete('/match/:id/penalties', authenticateAdmin, adminController.clearPenaltyScores);
 router.post('/create-dummy-players', authenticateAdmin, adminController.createDummyPlayersForAllTeams);
 router.get('/teams/:team_id/players', authenticateAdmin, adminController.getPlayersByTeamAdmin);
+router.get('/goals/statistics', authenticateAdmin, adminController.getGoalStatistics);
 module.exports = router;
 
 

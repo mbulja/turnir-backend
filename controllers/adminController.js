@@ -1264,5 +1264,29 @@ exports.getPlayersByTeamAdmin = async (req, res) => {
     res.status(500).json({ error: 'Greška pri dohvaćanju igrača tima.' });
   }
 };
+exports.getGoalStatistics = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `
+      SELECT 
+        c.category_id,
+        c.name as category_name,
+        COUNT(g.goal_id) as total_goals
+      FROM categories c
+      LEFT JOIN matches m ON c.category_id = m.category_id
+      LEFT JOIN goals g ON m.match_id = g.match_id
+      WHERE m.status = 'odigrano'
+      GROUP BY c.category_id, c.name
+      ORDER BY total_goals DESC
+      `
+    );
+    
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error fetching goal statistics:', error);
+    res.status(500).json({ error: 'Greška pri dohvaćanju statistika golova.' });
+  }
+};
+
 
 
