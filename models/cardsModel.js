@@ -45,3 +45,28 @@ exports.deleteCard = async (cardId) => {
   );
   return result.rows[0];
 };
+exports.getCardStatistics = async () => {
+  try {
+    const result = await pool.query(
+      `
+      SELECT 
+        c.category_id,
+        c.name as category_name,
+        COUNT(CASE WHEN ct.type_name = 'Žuti karton' THEN 1 END) as yellow_cards,
+        COUNT(CASE WHEN ct.type_name = 'Crveni karton' THEN 1 END) as red_cards,
+        COUNT(cards.card_id) as total_cards
+      FROM categories c
+      LEFT JOIN matches m ON c.category_id = m.category_id
+      LEFT JOIN cards ON m.match_id = cards.match_id
+      LEFT JOIN card_types ct ON cards.card_type_id = ct.card_type_id
+      WHERE m.status = 'odigrano'
+      GROUP BY c.category_id, c.name
+      ORDER BY total_cards DESC
+      `
+    );
+    return result.rows;
+  } catch (error) {
+    console.error("Error fetching card statistics:", error);
+    throw error;
+  }
+};
