@@ -52,8 +52,8 @@ exports.getCardStatistics = async () => {
       SELECT 
         c.category_id,
         c.name as category_name,
-        COUNT(CASE WHEN ct.type_name = 'Žuti karton' THEN 1 END) as yellow_cards,
-        COUNT(CASE WHEN ct.type_name = 'Crveni karton' THEN 1 END) as red_cards,
+        COUNT(CASE WHEN ct.name = 'Žuti karton' THEN 1 END) as yellow_cards,
+        COUNT(CASE WHEN ct.name = 'Crveni karton' THEN 1 END) as red_cards,
         COUNT(cards.card_id) as total_cards
       FROM categories c
       LEFT JOIN matches m ON c.category_id = m.category_id
