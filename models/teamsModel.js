@@ -1,6 +1,13 @@
 const pool = require('../db');
 
-exports.getTeamsByCategory = async (categoryId) => {
+exports.getTeamsByCategory = async (categoryId, year = null) => {
+  if (year) {
+    const result = await pool.query(
+      'SELECT * FROM teams WHERE category_id = $1 AND year = $2 ORDER BY team_name ASC',
+      [categoryId, year]
+    );
+    return result.rows;
+  }
   const result = await pool.query(
     'SELECT * FROM teams WHERE category_id = $1 ORDER BY team_name ASC',
     [categoryId]

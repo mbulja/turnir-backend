@@ -24,9 +24,11 @@ router.post('/cards', authenticateAdmin, adminController.addCard);
 router.post('/match', authenticateAdmin, adminController.addMatch);
 router.post('/players', authenticateAdmin, adminController.addPlayer);
 router.get('/matches', authenticateAdmin, adminController.getAllMatchesAdmin);
+router.put('/match/:id', authenticateAdmin, adminController.updateMatch);
 router.put('/match/:id/end', authenticateAdmin, adminController.endMatch);
 router.post('/match-players', authenticateAdmin, adminController.addPlayerToMatch);
 router.get('/match-players/:match_id', authenticateAdmin, adminController.getPlayersByMatch);
+router.get('/match-players/:match_id/available', authenticateAdmin, adminController.getAvailablePlayersForMatch);
 router.delete('/match-players/:match_player_id', authenticateAdmin, adminController.removePlayerFromMatch);
 router.put('/match/:id/status', authenticateAdmin, adminController.changeMatchStatus);
 router.put('/goals/:goal_id', authenticateAdmin, adminController.updateGoal);
@@ -55,6 +57,17 @@ router.post('/create-dummy-players', authenticateAdmin, adminController.createDu
 router.get('/teams/:team_id/players', authenticateAdmin, adminController.getPlayersByTeamAdmin);
 router.get('/goals/statistics', authenticateAdmin, adminController.getGoalStatistics);
 router.get('/cards/statistics', authenticateAdmin, adminController.getCardStatistics);
+router.get('/tournaments', authenticateAdmin, adminController.getTournaments);
+router.post('/tournaments', authenticateAdmin, adminController.addTournament);
+router.put('/tournaments/:year', authenticateAdmin, adminController.updateTournament);
+router.delete('/tournaments/:year', authenticateAdmin, adminController.deleteTournament);
+router.post('/bracket-slots/create-structure', authenticateAdmin, adminController.createBracketStructure);
+router.post('/bracket-slots/assign-match', authenticateAdmin, adminController.assignMatchToCell);
+router.get('/bracket-slots', authenticateAdmin, adminController.getBracketSlots);
+router.get('/bracket-slots/unassigned-matches', authenticateAdmin, adminController.getUnassignedMatches);
+router.post('/bracket-slots/sync', authenticateAdmin, adminController.syncBracket);
+router.post('/bracket-slots/assign-team', authenticateAdmin, adminController.assignTeamToSlot);
+router.post('/bracket-slots/toggle-bye', authenticateAdmin, adminController.toggleByeCell);
 
 module.exports = router;
 

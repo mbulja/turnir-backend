@@ -119,11 +119,10 @@ exports.addCard = async (req, res) => {
 
 
 exports.addMatch = async (req, res) => {
-    console.log('req.body:', req.body);
     const { match_date, match_time, round_id, year, team1_id, team2_id, category_id, duration } = req.body;
 
-    if (!match_date || !match_time || !round_id || !year || !team1_id || !team2_id || !category_id) {
-        return res.status(400).json({ error: 'Sva polja su obavezna.' });
+    if (!round_id || !year || !team1_id || !team2_id || !category_id) {
+        return res.status(400).json({ error: 'round_id, year, team1_id, team2_id i category_id su obavezni.' });
     }
 
     console.log('Duration extracted from req.body:', duration, 'type:', typeof duration);
@@ -155,9 +154,23 @@ exports.addPlayer = async (req, res) => {
   }
 };
 
-exports.getAllMatchesAdmin = async (req, res) => {
+exports.updateMatch = async (req, res) => {
+  const matchId = req.params.id;
+  const { match_date, match_time, round_id, duration, category_id } = req.body;
   try {
-    const matches = await Matches.getAllMatchesWithTeams();
+    const updated = await Matches.updateMatch(matchId, { match_date, match_time, round_id, duration, category_id });
+    if (!updated) return res.status(404).json({ error: 'Utakmica nije pronađena.' });
+    res.json({ message: 'Utakmica ažurirana.', match: updated });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju utakmice.' });
+  }
+};
+
+exports.getAllMatchesAdmin = async (req, res) => {
+  const { year } = req.query;
+  try {
+    const matches = await Matches.getAllMatchesWithTeams(year || null);
     res.json(matches);
   } catch (err) {
     console.error(err);
@@ -170,6 +183,16 @@ exports.endMatch = async (req, res) => {
 
   try {
     const result = await Matches.finalizeMatch(matchId);
+
+    // Auto-advance winner in bracket
+    const BracketModel = require('../models/bracketModel');
+    const advanceResult = await BracketModel.advanceWinner(matchId);
+    if (advanceResult) {
+      console.log(`✅ Bracket advance: match ${matchId}, winner team_id=${advanceResult.team_id}`);
+    } else {
+      console.log(`ℹ️ Bracket advance: match ${matchId} nije u kosturi ili nema pobjednika`);
+    }
+
     res.status(200).json({ message: 'Utakmica je završena.', result });
   } catch (err) {
     console.error("❌ Greška pri završavanju utakmice:", err);
@@ -180,13 +203,23 @@ const MatchPlayers = require('../models/matchPlayersModel');
 
 exports.getPlayersByMatch = async (req, res) => {
   const matchId = req.params.match_id;
-
   try {
     const players = await MatchPlayers.getPlayersByMatch(matchId);
     res.json(players);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dohvaćanju igrača iz postave.' });
+  }
+};
+
+exports.getAvailablePlayersForMatch = async (req, res) => {
+  const matchId = req.params.match_id;
+  try {
+    const players = await MatchPlayers.getAvailablePlayersForMatch(matchId);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju dostupnih igrača.' });
   }
 };
 
@@ -786,6 +819,18 @@ exports.deleteTeam = async (req, res) => {
     // 6. Delete match_teams relationships
     await pool.query('DELETE FROM match_teams WHERE team_id = $1', [teamId]);
 
+    // 6a. Delete tournament_entries
+    await pool.query('DELETE FROM tournament_entries WHERE team_id = $1', [teamId]);
+
+    // 6b. Clear team from bracket_slots — nullify team, reset status to pending
+    await pool.query(
+      `UPDATE bracket_slots
+       SET team_id = NULL,
+           status  = CASE WHEN status = 'bye_done' THEN 'bye' ELSE 'pending' END
+       WHERE team_id = $1`,
+      [teamId]
+    );
+
     // 7. Finally, delete the team itself
     const result = await pool.query(
       'DELETE FROM teams WHERE team_id = $1 RETURNING *',
@@ -954,8 +999,9 @@ exports.uploadImage = async (req, res) => {
     // Map folder names for better organization
     const folderMapping = {
       'team-photos': 'team_photos',
-      'sponsors-photos': 'sponsor_photos', 
+      'sponsors-photos': 'sponsor_photos',
       'news-images': 'news_images',
+      'tournament-logos': 'tournament_logos',
       'general': 'general'
     };
     
@@ -1287,6 +1333,189 @@ exports.getGoalStatistics = async (req, res) => {
     res.status(500).json({ error: 'Greška pri dohvaćanju statistika golova.' });
   }
 };
+exports.getCardStatistics = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `
+      SELECT 
+        c.category_id,
+        c.name as category_name,
+        COUNT(CASE WHEN ct.type_name = 'Žuti karton' THEN 1 END) as yellow_cards,
+        COUNT(CASE WHEN ct.type_name = 'Crveni karton' THEN 1 END) as red_cards,
+        COUNT(cards.card_id) as total_cards
+      FROM categories c
+      LEFT JOIN matches m ON c.category_id = m.category_id
+      LEFT JOIN cards ON m.match_id = cards.match_id
+      LEFT JOIN card_types ct ON cards.card_type_id = ct.card_type_id
+      WHERE m.status = 'odigrano'
+      GROUP BY c.category_id, c.name
+      ORDER BY total_cards DESC
+      `
+    );
+    
+    res.json(result.rows);
+  } catch (error) {
+    console.error('Error fetching card statistics:', error);
+    res.status(500).json({ error: 'Greška pri dohvaćanju statistika kartona.' });
+  }
+};
 
+const Tournament = require('../models/tournamentModel');
+
+exports.getTournaments = async (req, res) => {
+  try {
+    const tournaments = await Tournament.getAllTournaments();
+    res.json(tournaments);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju turnira.' });
+  }
+};
+
+exports.addTournament = async (req, res) => {
+  const { year, name, start_date, end_date, status } = req.body;
+  if (!year || !name) {
+    return res.status(400).json({ error: 'year i name su obavezni.' });
+  }
+  try {
+    const tournament = await Tournament.insertTournament(year, name, start_date, end_date, status);
+    res.status(201).json({ message: 'Turnir uspješno kreiran.', tournament });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri kreiranju turnira.' });
+  }
+};
+
+exports.updateTournament = async (req, res) => {
+  const year = req.params.year;
+  const { name, start_date, end_date, status, logo_url } = req.body;
+  try {
+    const tournament = await Tournament.updateTournament(year, name, start_date, end_date, status, logo_url);
+    if (!tournament) return res.status(404).json({ error: 'Turnir nije pronađen.' });
+    res.json({ message: 'Turnir ažuriran.', tournament });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju turnira.' });
+  }
+};
+
+exports.deleteTournament = async (req, res) => {
+  const year = req.params.year;
+  try {
+    const tournament = await Tournament.deleteTournament(year);
+    if (!tournament) return res.status(404).json({ error: 'Turnir nije pronađen.' });
+    res.json({ message: 'Turnir obrisan.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri brisanju turnira.' });
+  }
+};
+
+const Bracket = require('../models/bracketModel');
+
+// Create empty bracket structure
+exports.createBracketStructure = async (req, res) => {
+  const { tournament_year, category_id, team_count } = req.body;
+  if (!tournament_year || !category_id || !team_count) {
+    return res.status(400).json({ error: 'tournament_year, category_id i team_count su obavezni.' });
+  }
+  try {
+    const result = await Bracket.createStructure(tournament_year, category_id, parseInt(team_count));
+    res.status(201).json({ message: 'Struktura kostura kreirana.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri kreiranju strukture kostura.' });
+  }
+};
+
+// Assign an existing match to a bracket cell (slot)
+exports.assignMatchToCell = async (req, res) => {
+  const { slot_id, match_id } = req.body;
+  if (!slot_id || !match_id) {
+    return res.status(400).json({ error: 'slot_id i match_id su obavezni.' });
+  }
+  try {
+    await Bracket.assignMatchToCell(slot_id, match_id);
+    res.json({ message: 'Utakmica dodijeljena ćeliji.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodjeli utakmice: ' + err.message });
+  }
+};
+
+// Get bracket for admin display
+exports.getBracketSlots = async (req, res) => {
+  const { year, category_id } = req.query;
+  if (!year || !category_id) {
+    return res.status(400).json({ error: 'year i category_id su obavezni.' });
+  }
+  try {
+    const data = await Bracket.getBracketMatches(year, category_id);
+    res.json(data);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju kostura.' });
+  }
+};
+
+// Sync all finished matches → advance winners that were missed
+exports.syncBracket = async (req, res) => {
+  const { year, category_id } = req.query;
+  if (!year || !category_id) {
+    return res.status(400).json({ error: 'year i category_id su obavezni.' });
+  }
+  try {
+    const result = await Bracket.syncAllFinishedMatches(year, category_id);
+    res.json({ message: `Sinkronizacija završena. Napredovalo ${result.synced} utakmica.`, ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri sinkronizaciji.' });
+  }
+};
+
+// Get unassigned matches (not yet in any bracket cell)
+exports.getUnassignedMatches = async (req, res) => {
+  const { year, category_id } = req.query;
+  if (!year || !category_id) {
+    return res.status(400).json({ error: 'year i category_id su obavezni.' });
+  }
+  try {
+    const matches = await Bracket.getUnassignedMatches(year, category_id);
+    res.json(matches);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju utakmica.' });
+  }
+};
+
+// Toggle a round-1 cell between normal and bye
+exports.toggleByeCell = async (req, res) => {
+  const { slot_id_a } = req.body;
+  if (!slot_id_a) {
+    return res.status(400).json({ error: 'slot_id_a je obavezan.' });
+  }
+  try {
+    const result = await Bracket.toggleByeCell(slot_id_a);
+    res.json({ message: result.is_bye ? 'Ćelija označena kao slobodan prolaz.' : 'Slobodan prolaz uklonjen.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
+// Assign a single team directly to a bracket slot (for bye teams or direct entries)
+exports.assignTeamToSlot = async (req, res) => {
+  const { slot_id, team_id } = req.body;
+  if (!slot_id || !team_id) {
+    return res.status(400).json({ error: 'slot_id i team_id su obavezni.' });
+  }
+  try {
+    const result = await Bracket.assignTeamToSlot(slot_id, team_id);
+    res.json({ message: 'Tim dodijeljen slotu.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodjeli tima: ' + err.message });
+  }
+};
 
 

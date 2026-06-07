@@ -4,19 +4,18 @@ dotenv.config();
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-    ssl: {
-    rejectUnauthorized: false, // Supabase traži SSL
+  ssl: {
+    rejectUnauthorized: false,
   },
-  max: 20, // Maximum number of clients in the pool
-  min: 2,  // Minimum number of clients in the pool
-  idleTimeoutMillis: 30000, // Close idle clients after 30 seconds
-  connectionTimeoutMillis: 2000, // Return an error after 2 seconds if connection could not be established
+  max: 10,
+  min: 0,                           // no persistent idle connections — Supabase drops them anyway
+  idleTimeoutMillis: 10000,         // release idle client before Supabase kills it
+  connectionTimeoutMillis: 5000,
 });
 
-// Handle pool errors
 pool.on('error', (err) => {
-  console.error('Unexpected error on idle client', err);
-  process.exit(-1);
+  console.error('pg pool error:', err.message);
+  // do NOT exit — ECONNRESET is transient and the pool will reconnect
 });
 
 module.exports = pool;

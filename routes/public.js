@@ -3,6 +3,8 @@ const router = express.Router();
 const publicController = require('../controllers/publicController');
 const newsController = require('../controllers/newsController');
 
+router.get('/tournaments', publicController.getTournaments);
+router.get('/bracket-slots', publicController.getBracketSlots);
 router.get('/matches', publicController.getMatches);
 router.get('/matches/:id', publicController.getMatchDetails);
 router.get('/matches-by-tournament', publicController.getMatchesByTournament);

@@ -96,7 +96,7 @@ exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2
       `INSERT INTO matches (match_date, match_time, round_id, status, year, category_id, duration)
        VALUES ($1, $2, $3, 'zakazana', $4, $5, $6)
        RETURNING match_id`,
-      [matchDate, matchTime, roundId, year, categoryId, validDuration]
+      [matchDate || null, matchTime || null, roundId, year, categoryId, validDuration]
     );
 
     const matchId = matchResult.rows[0].match_id;
@@ -125,17 +125,13 @@ exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2
   try {
     await client.query('BEGIN');
 
-    console.log('Inserting match with duration:', duration, 'type:', typeof duration);
-
-    // Ensure duration is a valid number, default to 30 if not provided or invalid
     const validDuration = duration && !isNaN(Number(duration)) ? Number(duration) : 30;
-    console.log('Valid duration after processing:', validDuration);
 
     const matchResult = await client.query(
       `INSERT INTO matches (match_date, match_time, round_id, status, year, category_id, duration)
        VALUES ($1, $2, $3, 'zakazana', $4, $5, $6)
        RETURNING match_id`,
-      [matchDate, matchTime, roundId, year, categoryId, validDuration]
+      [matchDate || null, matchTime || null, roundId, year, categoryId, validDuration]
     );
 
     const matchId = matchResult.rows[0].match_id;
@@ -162,23 +158,30 @@ exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2
 
 
 
-exports.getAllMatchesWithTeams = async () => {
+exports.getAllMatchesWithTeams = async (year = null) => {
+  const params = [];
+  let yearFilter = '';
+  if (year) {
+    params.push(year);
+    yearFilter = `WHERE m.year = $1`;
+  }
   const result = await pool.query(`
-    SELECT 
+    SELECT
       m.match_id,
       m.match_date,
       m.match_time,
       m.status,
       m.year,
       r.round_name,
-      ARRAY_AGG(t.team_name ORDER BY t.team_id) AS teams
+      ARRAY_AGG(t.team_name ORDER BY mt.team_order) AS teams
     FROM matches m
     JOIN rounds r ON m.round_id = r.round_id
     JOIN match_teams mt ON m.match_id = mt.match_id
     JOIN teams t ON mt.team_id = t.team_id
+    ${yearFilter}
     GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, r.round_name
-    ORDER BY m.match_date, m.match_time
-  `);
+    ORDER BY m.match_date DESC, m.match_time DESC
+  `, params);
 
   return result.rows;
 };
@@ -775,6 +778,21 @@ exports.updateMatchScores = async (matchId) => {
 };
 */
 
+exports.updateMatch = async (matchId, { match_date, match_time, round_id, duration, category_id }) => {
+  const result = await pool.query(
+    `UPDATE matches
+     SET match_date    = COALESCE($2, match_date),
+         match_time    = COALESCE($3, match_time),
+         round_id      = COALESCE($4, round_id),
+         duration      = COALESCE($5, duration),
+         category_id   = COALESCE($6, category_id)
+     WHERE match_id = $1
+     RETURNING *`,
+    [matchId, match_date || null, match_time || null, round_id || null, duration || null, category_id || null]
+  );
+  return result.rows[0];
+};
+
 exports.updateMatchStatus = async (matchId, status) => {
   const result = await pool.query(
     `UPDATE matches SET status = $2 WHERE match_id = $1 RETURNING *`,
@@ -796,6 +814,12 @@ exports.deleteMatch = async (matchId) => {
 
   try {
     await client.query('BEGIN');
+
+    // Ukloni referencu na utakmicu iz bracket_slots (postavi na NULL)
+    await client.query(
+      `UPDATE bracket_slots SET match_id = NULL, status = 'pending' WHERE match_id = $1`,
+      [matchId]
+    );
 
     // Delete related data first (due to foreign key constraints)
     await client.query('DELETE FROM goals WHERE match_id = $1', [matchId]);
@@ -863,10 +887,16 @@ exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
   }
 };
 */
-exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
+exports.getMatchesByCategoryGroupedByRounds = async (categoryId, year = null) => {
   try {
+    const params = [categoryId];
+    let yearFilter = '';
+    if (year) {
+      params.push(year);
+      yearFilter = `AND m.year = $${params.length}`;
+    }
     const query = `
-      SELECT 
+      SELECT
         m.match_id,
         m.match_date,
         m.match_time,
@@ -885,22 +915,18 @@ exports.getMatchesByCategoryGroupedByRounds = async (categoryId) => {
       JOIN match_teams mt ON m.match_id = mt.match_id
       JOIN teams t ON mt.team_id = t.team_id
       JOIN categories c ON t.category_id = c.category_id
-      WHERE c.category_id = $1 AND m.year = 2025
+      WHERE c.category_id = $1 ${yearFilter}
       GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, m.current_minute, m.penalty_home, m.penalty_away, r.round_name, c.name, c.category_id
       ORDER BY r.round_name, m.match_date, m.match_time
     `;
 
-    const result = await pool.query(query, [categoryId]);
+    const result = await pool.query(query, params);
 
-    // Process the results to format teams and scores as arrays
     const matches = result.rows.map(match => ({
       ...match,
       teams: match.teams ? match.teams.split(',') : [],
       scores: match.scores ? match.scores.split(',') : ['0', '0']
     }));
-
-    console.log("✅ Pozvana funkcija getMatchesByCategoryGroupedByRounds");
-    console.log("📦 Rezultat SQL-a:", matches);
 
     return matches;
   } catch (err) {

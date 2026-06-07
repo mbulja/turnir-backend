@@ -2,14 +2,14 @@ const pool = require('../db');
 const Teams = require('../models/teamsModel');
 
 exports.getTeams = async (req, res) => {
-  const { category_id } = req.query;
+  const { category_id, year } = req.query;
 
   if (!category_id) {
     return res.status(400).json({ error: 'category_id je obavezan parametar.' });
   }
 
   try {
-    const teams = await Teams.getTeamsByCategory(category_id);
+    const teams = await Teams.getTeamsByCategory(category_id, year || null);
     res.json(teams);
   } catch (err) {
     console.error(err);
@@ -212,13 +212,14 @@ exports.getMatchFullDetails = async (req, res) => {
 
 exports.getTopScorersByCategory = async (req, res) => {
   const categoryId = req.params.category_id;
+  const { year } = req.query;
 
   if (!categoryId) {
     return res.status(400).json({ error: 'category_id je obavezan parametar.' });
   }
 
   try {
-    const scorers = await Goals.getTopScorersByCategory(categoryId);
+    const scorers = await Goals.getTopScorersByCategory(categoryId, year || null);
     res.json(scorers);
   } catch (err) {
     console.error(err);
@@ -287,14 +288,22 @@ exports.getCategories = async (req, res) => {
 //const Brackets = require('../models/bracketsModel');
 exports.getBracket = async (req, res) => {
   const categoryId = req.params.categoryId;
+  const { year } = req.query;
   try {
-    const query = 'SELECT * FROM simple_brackets WHERE category_id = $1 LIMIT 1';
-    const result = await pool.query(query, [categoryId]);
-    
+    let query, params;
+    if (year) {
+      query = 'SELECT * FROM simple_brackets WHERE category_id = $1 AND tournament_year = $2 ORDER BY bracket_id DESC LIMIT 1';
+      params = [categoryId, year];
+    } else {
+      query = 'SELECT * FROM simple_brackets WHERE category_id = $1 ORDER BY bracket_id DESC LIMIT 1';
+      params = [categoryId];
+    }
+    const result = await pool.query(query, params);
+
     if (result.rows.length === 0) {
       return res.json({ bracket_data: [] });
     }
-    
+
     res.json(result.rows[0]);
   } catch (err) {
     console.error('Error fetching bracket:', err);
@@ -304,13 +313,14 @@ exports.getBracket = async (req, res) => {
 
 exports.getMatchesByCategory = async (req, res) => {
   const categoryId = req.params.category_id;
+  const { year } = req.query;
 
   if (!categoryId) {
     return res.status(400).json({ error: 'category_id je obavezan parametar.' });
   }
 
   try {
-    const matches = await Matches.getMatchesByCategoryGroupedByRounds(categoryId);
+    const matches = await Matches.getMatchesByCategoryGroupedByRounds(categoryId, year || null);
     
     // Group matches by round
     const groupedMatches = matches.reduce((acc, match) => {
@@ -330,6 +340,34 @@ exports.getMatchesByCategory = async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dohvaćanju utakmica po kategoriji.' });
+  }
+};
+
+const Tournament = require('../models/tournamentModel');
+
+exports.getTournaments = async (req, res) => {
+  try {
+    const tournaments = await Tournament.getAllTournaments();
+    res.json(tournaments);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju turnira.' });
+  }
+};
+
+const Bracket = require('../models/bracketModel');
+
+exports.getBracketSlots = async (req, res) => {
+  const { year, category_id } = req.query;
+  if (!year || !category_id) {
+    return res.status(400).json({ error: 'year i category_id su obavezni.' });
+  }
+  try {
+    const data = await Bracket.getBracketMatches(year, category_id);
+    res.json(data);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju kostura.' });
   }
 };
 

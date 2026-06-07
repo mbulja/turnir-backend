@@ -74,9 +74,10 @@ const adminRoutes = require('./routes/admin');
 // Ažurirani CORS s dodatnim domenama i headers
 app.use(cors({
   origin: [
-    'http://localhost:5173', 
-    'https://podstrana-kickoff-tracker.vercel.app', 
-    'https://malonogometniturnirpodstrana.hr', 
+    'http://localhost:5173',
+    'http://localhost:8080',
+    'https://podstrana-kickoff-tracker.vercel.app',
+    'https://malonogometniturnirpodstrana.hr',
     'https://www.malonogometniturnirpodstrana.hr',
     'https://7bb30749-780e-4782-8d4b-be0625f9d860.lovableproject.com'
   ],
