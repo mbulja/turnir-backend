@@ -1,6 +1,18 @@
 const pool = require('../db');
 const Teams = require('../models/teamsModel');
 
+exports.getTeamById = async (req, res) => {
+  const teamId = req.params.id;
+  try {
+    const team = await Teams.getTeamById(teamId);
+    if (!team) return res.status(404).json({ error: 'Ekipa nije pronađena.' });
+    res.json(team);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju ekipe.' });
+  }
+};
+
 exports.getTeams = async (req, res) => {
   const { category_id, year } = req.query;
 

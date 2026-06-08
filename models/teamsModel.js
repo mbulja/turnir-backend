@@ -1,5 +1,16 @@
 const pool = require('../db');
 
+exports.getTeamById = async (teamId) => {
+  const result = await pool.query(
+    `SELECT t.*, c.name AS category_name
+     FROM teams t
+     LEFT JOIN categories c ON t.category_id = c.category_id
+     WHERE t.team_id = $1`,
+    [teamId]
+  );
+  return result.rows[0] || null;
+};
+
 exports.getTeamsByCategory = async (categoryId, year = null) => {
   if (year) {
     const result = await pool.query(

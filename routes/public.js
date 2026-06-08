@@ -14,6 +14,7 @@ router.get('/top-scorers/category/:category_id', publicController.getTopScorersB
 router.get('/teams/:team_id/played-matches', publicController.getPlayedMatchesForTeam);
 router.get('/teams/:team_id/next-match', publicController.getNextMatchForTeam);
 router.get('/teams/:team_id/statistics', publicController.getTeamStatistics);
+router.get('/teams/:id', publicController.getTeamById);
 router.get('/teams', publicController.getTeams);
 router.get('/players/search', publicController.searchPlayers);
 router.get('/goals', publicController.getGoalsByMatch);

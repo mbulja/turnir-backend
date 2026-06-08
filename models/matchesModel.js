@@ -538,21 +538,25 @@ exports.getMatchFullDetails = async (matchId) => {
 
 exports.getPlayedMatchesForTeam = async (teamId) => {
   const result = await pool.query(`
-    SELECT 
-      m.match_id, 
-      m.match_date, 
-      m.match_time, 
-      r.round_name, 
-      mt.score, 
+    SELECT
+      m.match_id,
+      m.match_date,
+      m.match_time,
+      r.round_name,
+      mt.score AS team_score,
       CASE
         WHEN mt.winner_yn THEN 'win'
         WHEN mt.score IS NULL THEN 'unknown'
         ELSE 'loss'
-      END AS result_status
+      END AS result_status,
+      opp_t.team_name AS opponent_name,
+      opp_mt.score AS opponent_score
     FROM matches m
-    JOIN match_teams mt ON m.match_id = mt.match_id
+    JOIN match_teams mt ON m.match_id = mt.match_id AND mt.team_id = $1
     JOIN rounds r ON m.round_id = r.round_id
-    WHERE mt.team_id = $1 AND m.status = 'odigrano'
+    LEFT JOIN match_teams opp_mt ON m.match_id = opp_mt.match_id AND opp_mt.team_id != $1
+    LEFT JOIN teams opp_t ON opp_mt.team_id = opp_t.team_id
+    WHERE m.status = 'odigrano'
     ORDER BY m.match_date DESC, m.match_time DESC
   `, [teamId]);
   return result.rows;
@@ -561,19 +565,19 @@ exports.getPlayedMatchesForTeam = async (teamId) => {
 // Dohvati iduću utakmicu za dati tim, ili null ako nema
 exports.getNextMatchForTeam = async (teamId) => {
   const result = await pool.query(`
-    SELECT 
-      m.match_id, 
-      m.match_date, 
-      m.match_time, 
-      r.round_name, 
-      mt.score,
+    SELECT
+      m.match_id,
+      m.match_date,
+      m.match_time,
+      r.round_name,
       ARRAY_AGG(t.team_name ORDER BY t.team_id) AS teams
     FROM matches m
-    JOIN match_teams mt ON m.match_id = mt.match_id
-    JOIN teams t ON mt.team_id = t.team_id
+    JOIN match_teams mt_me ON m.match_id = mt_me.match_id AND mt_me.team_id = $1
+    JOIN match_teams mt_all ON m.match_id = mt_all.match_id
+    JOIN teams t ON mt_all.team_id = t.team_id
     JOIN rounds r ON m.round_id = r.round_id
-    WHERE mt.team_id = $1 AND m.status IN ('zakazana', 'uživo') AND (m.match_date > CURRENT_DATE OR (m.match_date = CURRENT_DATE AND m.match_time >= CURRENT_TIME))
-    GROUP BY m.match_id, m.match_date, m.match_time, r.round_name, mt.score
+    WHERE m.status IN ('zakazana', 'uživo')
+    GROUP BY m.match_id, m.match_date, m.match_time, r.round_name
     ORDER BY m.match_date, m.match_time
     LIMIT 1
   `, [teamId]);
