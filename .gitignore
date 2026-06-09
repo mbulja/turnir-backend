@@ -31,3 +31,9 @@ Thumbs.db
 # Editor
 .vscode/
 .idea/
+
+# Uploaded files (runtime-generated, not versioned)
+public/news-images/
+public/sponsors-photos/
+public/team-photos/
+uploads2/

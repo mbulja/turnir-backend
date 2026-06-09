@@ -199,6 +199,31 @@ exports.endMatch = async (req, res) => {
     res.status(500).json({ error: 'Greška pri završetku utakmice.' });
   }
 };
+
+exports.walkovertMatch = async (req, res) => {
+  const matchId = req.params.id;
+  const { loser_team_id } = req.body;
+
+  if (!loser_team_id) {
+    return res.status(400).json({ error: 'loser_team_id je obavezan.' });
+  }
+
+  try {
+    const result = await Matches.walkovertMatch(matchId, loser_team_id);
+
+    const BracketModel = require('../models/bracketModel');
+    const advanceResult = await BracketModel.advanceWinner(matchId);
+    if (advanceResult) {
+      console.log(`✅ Bracket advance (walkover): match ${matchId}, winner team_id=${advanceResult.team_id}`);
+    }
+
+    res.status(200).json({ message: 'Predaja (W/O) je evidentirana.', result });
+  } catch (err) {
+    console.error("❌ Greška pri evidentiranju predaje:", err);
+    res.status(500).json({ error: err.message || 'Greška pri evidentiranju predaje.' });
+  }
+};
+
 const MatchPlayers = require('../models/matchPlayersModel');
 
 exports.getPlayersByMatch = async (req, res) => {
@@ -1198,7 +1223,7 @@ exports.verifyToken = async (req, res) => {
 };
 
 
-// Add penalty scores
+// Add penalty scores — also fixes winner_yn and bracket advancement
 exports.addPenaltyScores = async (req, res) => {
   const matchId = req.params.id;
   const { penalty_home, penalty_away } = req.body;
@@ -1212,6 +1237,10 @@ exports.addPenaltyScores = async (req, res) => {
     if (!updatedMatch) {
       return res.status(404).json({ error: 'Match not found.' });
     }
+
+    const BracketModel = require('../models/bracketModel');
+    await BracketModel.forceReadvanceWinner(matchId);
+
     res.json({ message: 'Penalty scores updated successfully', match: updatedMatch });
   } catch (err) {
     console.error(err);
@@ -1388,9 +1417,12 @@ exports.addTournament = async (req, res) => {
 
 exports.updateTournament = async (req, res) => {
   const year = req.params.year;
-  const { name, start_date, end_date, status, logo_url } = req.body;
+  const { name, start_date, end_date, status, logo_url, reg_seniori, reg_mladi, reg_veterani } = req.body;
   try {
-    const tournament = await Tournament.updateTournament(year, name, start_date, end_date, status, logo_url);
+    const tournament = await Tournament.updateTournament(
+      year, name, start_date, end_date, status, logo_url,
+      reg_seniori, reg_mladi, reg_veterani
+    );
     if (!tournament) return res.status(404).json({ error: 'Turnir nije pronađen.' });
     res.json({ message: 'Turnir ažuriran.', tournament });
   } catch (err) {
@@ -1515,6 +1547,20 @@ exports.assignTeamToSlot = async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dodjeli tima: ' + err.message });
+  }
+};
+
+exports.slotWalkover = async (req, res) => {
+  const { slot_id_a, loser_team_id } = req.body;
+  if (!slot_id_a || !loser_team_id) {
+    return res.status(400).json({ error: 'slot_id_a i loser_team_id su obavezni.' });
+  }
+  try {
+    const result = await Bracket.slotWalkover(slot_id_a, loser_team_id);
+    res.json({ message: 'Predaja evidentirana iz kostura.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška: ' + err.message });
   }
 };
 

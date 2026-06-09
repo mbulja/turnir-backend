@@ -26,6 +26,7 @@ router.post('/players', authenticateAdmin, adminController.addPlayer);
 router.get('/matches', authenticateAdmin, adminController.getAllMatchesAdmin);
 router.put('/match/:id', authenticateAdmin, adminController.updateMatch);
 router.put('/match/:id/end', authenticateAdmin, adminController.endMatch);
+router.put('/match/:id/walkover', authenticateAdmin, adminController.walkovertMatch);
 router.post('/match-players', authenticateAdmin, adminController.addPlayerToMatch);
 router.get('/match-players/:match_id', authenticateAdmin, adminController.getPlayersByMatch);
 router.get('/match-players/:match_id/available', authenticateAdmin, adminController.getAvailablePlayersForMatch);
@@ -68,6 +69,7 @@ router.get('/bracket-slots/unassigned-matches', authenticateAdmin, adminControll
 router.post('/bracket-slots/sync', authenticateAdmin, adminController.syncBracket);
 router.post('/bracket-slots/assign-team', authenticateAdmin, adminController.assignTeamToSlot);
 router.post('/bracket-slots/toggle-bye', authenticateAdmin, adminController.toggleByeCell);
+router.post('/bracket-slots/slot-walkover', authenticateAdmin, adminController.slotWalkover);
 
 module.exports = router;
 

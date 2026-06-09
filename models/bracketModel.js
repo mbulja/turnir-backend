@@ -52,7 +52,7 @@ async function autoCreateMatchForSlots(client, tournamentYear, categoryId, targe
   else if (fromEnd === 1) namePattern = '%olufinale%';
   else if (fromEnd === 2) namePattern = '%etvrtfinale%';
   else if (fromEnd === 3) namePattern = '%smina%';
-  else namePattern = `%${Math.pow(2, fromEnd + 1)}%`;
+  else namePattern = `%${Math.pow(2, fromEnd)}%`;
 
   const roundRes = await client.query(
     `SELECT round_id FROM rounds WHERE LOWER(round_name) LIKE LOWER($1) LIMIT 1`,
@@ -63,24 +63,44 @@ async function autoCreateMatchForSlots(client, tournamentYear, categoryId, targe
   const homeTeamId = slotA.slot_id < slotB.slot_id ? slotA.team_id : slotB.team_id;
   const awayTeamId = slotA.slot_id < slotB.slot_id ? slotB.team_id : slotA.team_id;
 
-  const matchCreated = await client.query(
-    `INSERT INTO matches (match_date, match_time, round_id, status, year, category_id, duration, tournament_year)
-     VALUES (NULL, NULL, $1, 'zakazana', $2, $3, 25, $2) RETURNING match_id`,
-    [roundId, tournamentYear, categoryId]
+  // Check if a real match between these two teams already exists (unassigned to any slot)
+  const existingMatch = await client.query(
+    `SELECT m.match_id FROM matches m
+     JOIN match_teams mt1 ON m.match_id = mt1.match_id AND mt1.team_id = $1
+     JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_id = $2
+     WHERE m.tournament_year = $3 AND m.category_id = $4
+       AND m.match_id NOT IN (
+         SELECT match_id FROM bracket_slots
+         WHERE tournament_year = $3 AND category_id = $4 AND match_id IS NOT NULL
+       )
+     LIMIT 1`,
+    [homeTeamId, awayTeamId, tournamentYear, categoryId]
   );
-  const newMatchId = matchCreated.rows[0].match_id;
 
-  await client.query(
-    `INSERT INTO match_teams (match_id, team_id, team_order) VALUES ($1,$2,0),($1,$3,1)`,
-    [newMatchId, homeTeamId, awayTeamId]
-  );
+  let finalMatchId;
+  if (existingMatch.rows.length) {
+    finalMatchId = existingMatch.rows[0].match_id;
+    console.log(`🔗 Linked existing match ${finalMatchId} for round ${targetRound}`);
+  } else {
+    const matchCreated = await client.query(
+      `INSERT INTO matches (match_date, match_time, round_id, status, year, category_id, duration, tournament_year)
+       VALUES ('1970-01-01', '00:00:00', $1, 'zakazana', $2, $3, 25, $2) RETURNING match_id`,
+      [roundId, tournamentYear, categoryId]
+    );
+    finalMatchId = matchCreated.rows[0].match_id;
+    await client.query(
+      `INSERT INTO match_teams (match_id, team_id, team_order) VALUES ($1,$2,0),($1,$3,1)`,
+      [finalMatchId, homeTeamId, awayTeamId]
+    );
+    console.log(`✅ Auto-created match ${finalMatchId} for round ${targetRound}`);
+  }
+
   await client.query(
     `UPDATE bracket_slots SET match_id=$1, status='scheduled' WHERE slot_id IN ($2,$3)`,
-    [newMatchId, slotA.slot_id, slotB.slot_id]
+    [finalMatchId, slotA.slot_id, slotB.slot_id]
   );
 
-  console.log(`✅ Auto-created match ${newMatchId} for round ${targetRound}`);
-  return newMatchId;
+  return finalMatchId;
 }
 
 /**
@@ -414,14 +434,13 @@ exports.getBracketMatches = async (tournamentYear, categoryId) => {
        t.team_name,
        m.status AS match_status, m.current_minute,
        m.match_date, m.match_time,
-       m.penalty_home, m.penalty_away,
-       mt_h.score AS home_score, mt_a.score AS away_score,
-       mt_h.winner_yn AS home_winner, mt_a.winner_yn AS away_winner
+       mt_self.score AS slot_score,
+       mt_self.winner_yn AS slot_winner,
+       CASE WHEN mt_self.team_order = 0 THEN m.penalty_home ELSE m.penalty_away END AS slot_penalty
      FROM bracket_slots bs
-     LEFT JOIN teams   t   ON bs.team_id  = t.team_id
-     LEFT JOIN matches m   ON bs.match_id = m.match_id
-     LEFT JOIN match_teams mt_h ON m.match_id = mt_h.match_id AND mt_h.team_order = 0
-     LEFT JOIN match_teams mt_a ON m.match_id = mt_a.match_id AND mt_a.team_order = 1
+     LEFT JOIN teams   t      ON bs.team_id  = t.team_id
+     LEFT JOIN matches m      ON bs.match_id = m.match_id
+     LEFT JOIN match_teams mt_self ON m.match_id = mt_self.match_id AND mt_self.team_id = bs.team_id
      WHERE bs.tournament_year=$1 AND bs.category_id=$2
      ORDER BY bs.round_number, bs.position, bs.slot_id`,
     [tournamentYear, categoryId]
@@ -510,6 +529,15 @@ exports.advanceWinner = async (matchId) => {
         winnerTeamId = match.penalty_home > match.penalty_away
           ? homeTeam?.team_id
           : awayTeam?.team_id;
+      }
+    } else {
+      // Fallback: determine winner from score when winner_yn not set
+      const byScore = await client.query(
+        `SELECT team_id, score FROM match_teams WHERE match_id=$1 AND score IS NOT NULL ORDER BY score DESC NULLS LAST`,
+        [matchId]
+      );
+      if (byScore.rows.length >= 2 && byScore.rows[0].score > byScore.rows[1].score) {
+        winnerTeamId = byScore.rows[0].team_id;
       }
     }
 
@@ -606,4 +634,152 @@ exports.syncAllFinishedMatches = async (tournamentYear, categoryId) => {
     }
   }
   return { synced: advanced.length, match_ids: advanced };
+};
+
+/**
+ * Records a walkover (predaja/W/O) directly from a bracket slot.
+ * Creates a match if one doesn't exist, sets 3:0 result, links the slot, advances winner.
+ * slotIdA = the "A" slot of the pair (position*2-1 slot).
+ */
+exports.slotWalkover = async (slotIdA, loserTeamId) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Fetch the A slot
+    const slotARes = await client.query(
+      `SELECT * FROM bracket_slots WHERE slot_id = $1`,
+      [slotIdA]
+    );
+    if (!slotARes.rows.length) throw new Error('Ćelija nije pronađena.');
+    const slotA = slotARes.rows[0];
+
+    if (!slotA.team_id) throw new Error('Ćelija nema dodijeljenu ekipu.');
+
+    // Fetch the B slot (same round_number, same position, different slot_id)
+    const slotBRes = await client.query(
+      `SELECT * FROM bracket_slots
+       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4 AND slot_id != $5
+       LIMIT 1`,
+      [slotA.tournament_year, slotA.category_id, slotA.round_number, slotA.position, slotIdA]
+    );
+    if (!slotBRes.rows.length) throw new Error('Par ćelija nije pronađen.');
+    const slotB = slotBRes.rows[0];
+
+    if (!slotB.team_id) throw new Error('Druga ćelija nema dodijeljenu ekipu.');
+
+    loserTeamId = parseInt(loserTeamId);
+    const homeTeamId = slotA.slot_id < slotB.slot_id ? slotA.team_id : slotB.team_id;
+    const awayTeamId = slotA.slot_id < slotB.slot_id ? slotB.team_id : slotA.team_id;
+    const winnerTeamId = loserTeamId === homeTeamId ? awayTeamId : homeTeamId;
+
+    // Create the match
+    const finalMatchId = await autoCreateMatchForSlots(
+      client, slotA.tournament_year, slotA.category_id, slotA.round_number, slotA, slotB
+    );
+
+    // Set walkover scores and winner
+    for (const [teamId, isWinner] of [[homeTeamId, homeTeamId === winnerTeamId], [awayTeamId, awayTeamId === winnerTeamId]]) {
+      await client.query(
+        `UPDATE match_teams SET score=$1, winner_yn=$2 WHERE match_id=$3 AND team_id=$4`,
+        [isWinner ? 3 : 0, isWinner, finalMatchId, teamId]
+      );
+    }
+
+    await client.query(
+      `UPDATE matches SET status='odigrano' WHERE match_id=$1`,
+      [finalMatchId]
+    );
+
+    await client.query('COMMIT');
+
+    // Advance winner in bracket (outside transaction so slot update is visible)
+    await exports.advanceWinner(finalMatchId);
+
+    console.log(`✅ Slot walkover: match ${finalMatchId}, winner=${winnerTeamId}, loser=${loserTeamId}`);
+    return { match_id: finalMatchId, winner_team_id: winnerTeamId, loser_team_id: loserTeamId };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * Used when the winner of a previously-advanced match changes (e.g., penalty scores corrected).
+ * Undoes the old bracket advancement, then re-runs advanceWinner with the current winner_yn.
+ */
+exports.forceReadvanceWinner = async (matchId) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Find this match's bracket slots
+    const slotsRes = await client.query(
+      `SELECT slot_id, tournament_year, category_id, round_number, position
+       FROM bracket_slots WHERE match_id=$1`,
+      [matchId]
+    );
+    if (slotsRes.rows.length < 2) {
+      await client.query('ROLLBACK');
+      return null; // Match not in bracket
+    }
+
+    const { tournament_year, category_id, round_number, position } = slotsRes.rows[0];
+    const nextRound    = round_number + 1;
+    const nextPosition = Math.ceil(position / 2);
+    const targetIndex  = (position % 2 === 1) ? 0 : 1;
+
+    // Find the next round slot that received the (possibly wrong) previous winner
+    const nextSlotsRes = await client.query(
+      `SELECT slot_id, team_id, match_id FROM bracket_slots
+       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4
+       ORDER BY slot_id`,
+      [tournament_year, category_id, nextRound, nextPosition]
+    );
+
+    if (nextSlotsRes.rows.length) {
+      const targetSlot = nextSlotsRes.rows[targetIndex];
+      if (targetSlot) {
+        // If an auto-created match exists in that slot (placeholder date 1970), delete it
+        if (targetSlot.match_id) {
+          const dateRes = await client.query(
+            `SELECT match_date FROM matches WHERE match_id=$1`,
+            [targetSlot.match_id]
+          );
+          const yr = dateRes.rows[0]?.match_date ? new Date(dateRes.rows[0].match_date).getFullYear() : null;
+          if (yr === 1970) {
+            await client.query(`DELETE FROM match_teams WHERE match_id=$1`, [targetSlot.match_id]);
+            await client.query(`DELETE FROM matches WHERE match_id=$1`, [targetSlot.match_id]);
+            await client.query(
+              `UPDATE bracket_slots SET match_id=NULL, status='pending' WHERE match_id=$1`,
+              [targetSlot.match_id]
+            );
+          }
+        }
+        // Reset the target slot to TBD so advanceWinner can fill it correctly
+        await client.query(
+          `UPDATE bracket_slots SET team_id=NULL, status='pending' WHERE slot_id=$1`,
+          [targetSlot.slot_id]
+        );
+      }
+    }
+
+    // Reset current match slots so advanceWinner treats them as needing advancement
+    await client.query(
+      `UPDATE bracket_slots SET status='scheduled' WHERE match_id=$1`,
+      [matchId]
+    );
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  // Now re-run advanceWinner outside the transaction (it opens its own)
+  return await exports.advanceWinner(matchId);
 };

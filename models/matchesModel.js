@@ -131,7 +131,7 @@ exports.insertMatch = async (matchDate, matchTime, roundId, year, team1Id, team2
       `INSERT INTO matches (match_date, match_time, round_id, status, year, category_id, duration)
        VALUES ($1, $2, $3, 'zakazana', $4, $5, $6)
        RETURNING match_id`,
-      [matchDate || null, matchTime || null, roundId, year, categoryId, validDuration]
+      [matchDate || '1970-01-01', matchTime || '00:00:00', roundId, year, categoryId, validDuration]
     );
 
     const matchId = matchResult.rows[0].match_id;
@@ -941,11 +941,42 @@ exports.getMatchesByCategoryGroupedByRounds = async (categoryId, year = null) =>
 
 
 exports.updatePenaltyScores = async (matchId, penaltyHome, penaltyAway) => {
-  const result = await pool.query(
-    `UPDATE matches SET penalty_home = $2, penalty_away = $3 WHERE match_id = $1 RETURNING *`,
-    [matchId, penaltyHome, penaltyAway]
-  );
-  return result.rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const matchRes = await client.query(
+      `UPDATE matches SET penalty_home=$2, penalty_away=$3 WHERE match_id=$1 RETURNING *`,
+      [matchId, penaltyHome, penaltyAway]
+    );
+    const match = matchRes.rows[0];
+    if (!match) { await client.query('ROLLBACK'); return null; }
+
+    // Determine winner from penalties and update winner_yn
+    const teamsRes = await client.query(
+      `SELECT team_id, team_order FROM match_teams WHERE match_id=$1 ORDER BY team_order`,
+      [matchId]
+    );
+    if (teamsRes.rows.length >= 2) {
+      const homeTeam = teamsRes.rows.find(t => t.team_order === 0);
+      const awayTeam = teamsRes.rows.find(t => t.team_order === 1);
+      const winnerTeamId = penaltyHome > penaltyAway ? homeTeam?.team_id : awayTeam?.team_id;
+      for (const t of teamsRes.rows) {
+        await client.query(
+          `UPDATE match_teams SET winner_yn=$1 WHERE match_id=$2 AND team_id=$3`,
+          [t.team_id === winnerTeamId, matchId, t.team_id]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    return match;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 };
 
 exports.clearPenaltyScores = async (matchId) => {
@@ -954,6 +985,44 @@ exports.clearPenaltyScores = async (matchId) => {
     [matchId]
   );
   return result.rows[0];
+};
+
+exports.walkovertMatch = async (matchId, loserTeamId) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const teamsRes = await client.query(
+      `SELECT team_id FROM match_teams WHERE match_id = $1`,
+      [matchId]
+    );
+    const teamIds = teamsRes.rows.map(r => r.team_id);
+    if (teamIds.length !== 2) throw new Error('Utakmica nema točno 2 ekipe.');
+
+    const winnerTeamId = teamIds.find(id => id !== parseInt(loserTeamId));
+    if (!winnerTeamId) throw new Error('Ekipa koja predaje nije pronađena u ovoj utakmici.');
+
+    for (const teamId of teamIds) {
+      const isWinner = teamId === winnerTeamId;
+      await client.query(
+        `UPDATE match_teams SET score = $1, winner_yn = $2 WHERE match_id = $3 AND team_id = $4`,
+        [isWinner ? 3 : 0, isWinner, matchId, teamId]
+      );
+    }
+
+    await client.query(
+      `UPDATE matches SET status = 'odigrano' WHERE match_id = $1`,
+      [matchId]
+    );
+
+    await client.query('COMMIT');
+    return { match_id: matchId, winner_team_id: winnerTeamId, loser_team_id: parseInt(loserTeamId) };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 };
 /* zakomenitrano 11.7
 exports.getMatchFullDetails = async (matchId) => {
