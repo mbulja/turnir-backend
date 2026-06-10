@@ -72,6 +72,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
 
 const Matches = require('../models/matchesModel');
 const Goals = require('../models/goalsModel');
+const { emitMatchUpdate } = require('../socketManager');
 
 /*
 exports.addGoal = async (req, res) => {
@@ -139,14 +140,14 @@ exports.addMatch = async (req, res) => {
 const Players = require('../models/playersModel');
 
 exports.addPlayer = async (req, res) => {
-  const { first_name, last_name, birth_date, team_id } = req.body;
+  const { first_name, last_name, birth_date, team_id, year } = req.body;
 
   if (!first_name || !last_name || !birth_date || !team_id) {
     return res.status(400).json({ error: 'Sva polja su obavezna.' });
   }
 
   try {
-    const newPlayer = await Players.insertPlayer(first_name, last_name, birth_date, team_id);
+    const newPlayer = await Players.insertPlayer(first_name, last_name, birth_date, team_id, year || null);
     res.status(201).json({ message: 'Igrač uspješno dodan.', player: newPlayer });
   } catch (err) {
     console.error(err);
@@ -156,9 +157,9 @@ exports.addPlayer = async (req, res) => {
 
 exports.updateMatch = async (req, res) => {
   const matchId = req.params.id;
-  const { match_date, match_time, round_id, duration, category_id } = req.body;
+  const { match_date, match_time, round_id, duration, category_id, referee, referee_2 } = req.body;
   try {
-    const updated = await Matches.updateMatch(matchId, { match_date, match_time, round_id, duration, category_id });
+    const updated = await Matches.updateMatch(matchId, { match_date, match_time, round_id, duration, category_id, referee, referee_2 });
     if (!updated) return res.status(404).json({ error: 'Utakmica nije pronađena.' });
     res.json({ message: 'Utakmica ažurirana.', match: updated });
   } catch (err) {
@@ -193,6 +194,7 @@ exports.endMatch = async (req, res) => {
       console.log(`ℹ️ Bracket advance: match ${matchId} nije u kosturi ili nema pobjednika`);
     }
 
+    emitMatchUpdate(matchId, { type: 'match_ended' });
     res.status(200).json({ message: 'Utakmica je završena.', result });
   } catch (err) {
     console.error("❌ Greška pri završavanju utakmice:", err);
@@ -280,15 +282,14 @@ exports.removePlayerFromMatch = async (req, res) => {
 
 exports.updatePlayer = async (req, res) => {
   const playerId = req.params.id;
-  const { first_name, last_name, birth_date, team_id } = req.body;
+  const { first_name, last_name, birth_date, team_id, year } = req.body;
 
   try {
     const client = await pool.connect();
-    
+
     try {
       await client.query('BEGIN');
 
-      // Update player basic info
       const result = await client.query(
         'UPDATE players SET first_name = $1, last_name = $2, birth_date = $3 WHERE player_id = $4 RETURNING *',
         [first_name, last_name, birth_date, playerId]
@@ -299,15 +300,15 @@ exports.updatePlayer = async (req, res) => {
         return res.status(404).json({ error: 'Player not found' });
       }
 
-      // Update team association if provided
-      if (team_id) {
-        // Remove old team association
-        await client.query('DELETE FROM player_teams WHERE player_id = $1', [playerId]);
-        
-        // Add new team association
+      if (team_id && year) {
+        // Remove only same-year association, keep other seasons intact
         await client.query(
-          'INSERT INTO player_teams (player_id, team_id) VALUES ($1, $2)',
-          [playerId, team_id]
+          'DELETE FROM player_teams WHERE player_id = $1 AND year = $2',
+          [playerId, year]
+        );
+        await client.query(
+          'INSERT INTO player_teams (player_id, team_id, year) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [playerId, team_id, year]
         );
       }
 
@@ -386,6 +387,7 @@ exports.changeMatchStatus = async (req, res) => {
       await Matches.updateMatchScores(matchId);
     }
 
+    emitMatchUpdate(matchId, { type: 'status_changed', status });
     res.json({ message: 'Status utakmice ažuriran.', match: updatedMatch });
   } catch (err) {
     console.error(err);
@@ -428,6 +430,8 @@ exports.deleteGoal = async (req, res) => {
     if (!deletedGoal) {
       return res.status(404).json({ error: 'Gol nije pronađen.' });
     }
+    await Matches.updateMatchScores(deletedGoal.match_id);
+    emitMatchUpdate(deletedGoal.match_id, { type: 'goal_deleted' });
     res.json({ message: 'Gol obrisan.', goal: deletedGoal });
   } catch (err) {
     console.error(err);
@@ -494,6 +498,37 @@ exports.addTeam = async (req, res) => {
   }
 };
 
+
+exports.enrollTeamInSeason = async (req, res) => {
+  const { teamId, year, categoryId, teamName, teamPhoto } = req.body;
+  if (!teamId || !year || !categoryId) {
+    return res.status(400).json({ error: 'teamId, year i categoryId su obavezni.' });
+  }
+  try {
+    const record = await Teams.enrollTeamInSeason(
+      parseInt(teamId), parseInt(year), parseInt(categoryId),
+      teamName || null, teamPhoto || null
+    );
+    res.json({ message: 'Tim uspješno dodan u sezonu.', record });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dodavanju tima u sezonu.' });
+  }
+};
+
+exports.getTeamsAvailableForSeason = async (req, res) => {
+  const { year } = req.query;
+  if (!year) {
+    return res.status(400).json({ error: 'year je obavezan parametar.' });
+  }
+  try {
+    const teams = await Teams.getTeamsAvailableForSeason(parseInt(year));
+    res.json(teams);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju dostupnih timova.' });
+  }
+};
 
 exports.adminLogin = async (req, res) => {
   const { username, password } = req.body;
@@ -704,7 +739,8 @@ const Sponsors = require('../models/sponsorsModel');
 
 exports.getSponsors = async (req, res) => {
   try {
-    const sponsors = await Sponsors.getAllSponsors();
+    const year = req.query.year ? parseInt(req.query.year) : null;
+    const sponsors = await Sponsors.getAllSponsors(year);
     res.json(sponsors);
   } catch (err) {
     console.error(err);
@@ -714,13 +750,13 @@ exports.getSponsors = async (req, res) => {
 
 exports.addSponsor = async (req, res) => {
   try {
-    const { name, logo_url, tier } = req.body;
-    
+    const { name, logo_url, tier, year } = req.body;
+
     if (!name) {
       return res.status(400).json({ error: 'Ime sponzora je obavezno.' });
     }
 
-    const newSponsor = await Sponsors.insertSponsor(name, logo_url || null, tier || 'bronze');
+    const newSponsor = await Sponsors.insertSponsor(name, logo_url || null, tier || 'bronze', year || null);
     res.status(201).json(newSponsor);
   } catch (err) {
     console.error(err);
@@ -731,13 +767,13 @@ exports.addSponsor = async (req, res) => {
 exports.updateSponsor = async (req, res) => {
   try {
     const sponsorId = req.params.id;
-    const { name, logo_url, tier } = req.body;
+    const { name, logo_url, tier, year } = req.body;
 
     if (!name) {
       return res.status(400).json({ error: 'Ime sponzora je obavezno.' });
     }
 
-    const updatedSponsor = await Sponsors.updateSponsor(sponsorId, name, logo_url || null, tier);
+    const updatedSponsor = await Sponsors.updateSponsor(sponsorId, name, logo_url || null, tier, year || null);
     
     if (!updatedSponsor) {
       return res.status(404).json({ error: 'Sponzor nije pronađen.' });
@@ -885,7 +921,8 @@ const News = require('../models/newsModel');
 // Get all news for admin
 exports.getNews = async (req, res) => {
   try {
-    const news = await News.getAllNews();
+    const year = req.query.year ? parseInt(req.query.year) : null;
+    const news = await News.getAllNews(year);
     res.json(news);
   } catch (err) {
     console.error(err);
@@ -898,27 +935,13 @@ exports.getNews = async (req, res) => {
 // Add news - Fixed to pass parameters correctly
 exports.addNews = async (req, res) => {
   try {
-    const { title, content, description, author, image } = req.body;
-    
-    console.log('=== ADMIN CONTROLLER - RECEIVED DATA ===');
-    console.log('Title:', title);
-    console.log('Content:', content);
-    console.log('Description:', description);
-    console.log('Author:', author);
-    console.log('Image:', image);
-    console.log('=== END RECEIVED DATA ===');
-    
+    const { title, content, description, author, image, year } = req.body;
+
     if (!title || !content || !author) {
       return res.status(400).json({ error: 'Naslov, sadržaj i autor su obavezni.' });
     }
 
-    // Pass parameters individually to match the model function
-    const newNews = await News.addNews(title, content, description || '', image || '', author);
-    
-    console.log('=== NEWS CREATED ===');
-    console.log('New news:', newNews);
-    console.log('=== END NEWS CREATED ===');
-    
+    const newNews = await News.addNews(title, content, description || '', image || '', author, year || null);
     res.status(201).json({ message: 'Vijest uspješno dodana.', news: newNews });
   } catch (err) {
     console.error('Error in addNews:', err);
@@ -1283,15 +1306,16 @@ exports.addGoal = async (req, res) => {
 
   try {
     const newGoal = await Goals.insertGoal(
-      match_id, 
-      is_own_goal ? null : player_id,  // Za autogol player_id je null
-      goal_minute, 
-      is_own_goal || false, 
-      is_own_goal ? team_id : null     // Za autogol šaljemo team_id
+      match_id,
+      is_own_goal ? null : player_id,
+      goal_minute,
+      is_own_goal || false,
+      is_own_goal ? team_id : null
     );
-    
+
     await Matches.updateMatchScores(match_id);
-    
+    emitMatchUpdate(match_id, { type: 'goal_added' });
+
     res.status(201).json({ message: 'Gol uspješno dodan.', goal: newGoal });
   } catch (err) {
     console.error("❌ Greška:", err);
@@ -1303,25 +1327,22 @@ exports.addGoal = async (req, res) => {
 // Funkcija za kreiranje dummy igrača za sve postojeće timove
 exports.createDummyPlayersForAllTeams = async (req, res) => {
   try {
-    const teams = await pool.query('SELECT team_id FROM teams');
-    
+    const teams = await pool.query('SELECT team_id, year FROM teams');
+
     for (const team of teams.rows) {
-      // Provjeri postoji li već dummy igrač za ovaj tim
       const existingDummy = await pool.query(
-        `
-        SELECT p.player_id 
-        FROM players p 
-        JOIN player_teams pt ON p.player_id = pt.player_id 
-        WHERE pt.team_id = $1 AND p.is_dummy_player = TRUE
-        `,
-        [team.team_id]
+        `SELECT p.player_id
+         FROM players p
+         JOIN player_teams pt ON p.player_id = pt.player_id
+         WHERE pt.team_id = $1 AND p.is_dummy_player = TRUE AND (pt.year = $2 OR pt.year IS NULL)`,
+        [team.team_id, team.year]
       );
-      
+
       if (existingDummy.rows.length === 0) {
-        await Players.createDummyPlayer(team.team_id);
+        await Players.createDummyPlayer(team.team_id, team.year);
       }
     }
-    
+
     res.json({ message: 'Dummy igrači kreirani za sve timove' });
   } catch (err) {
     console.error(err);
@@ -1331,8 +1352,9 @@ exports.createDummyPlayersForAllTeams = async (req, res) => {
 
 exports.getPlayersByTeamAdmin = async (req, res) => {
   const teamId = req.params.team_id;
+  const year = req.query.year ? parseInt(req.query.year) : null;
   try {
-    const players = await Players.getPlayersByTeamAdmin(teamId);
+    const players = await Players.getPlayersByTeamAdmin(teamId, year);
     res.json(players);
   } catch (err) {
     console.error(err);

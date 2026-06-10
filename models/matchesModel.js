@@ -172,6 +172,11 @@ exports.getAllMatchesWithTeams = async (year = null) => {
       m.match_time,
       m.status,
       m.year,
+      m.round_id,
+      m.duration,
+      m.category_id,
+      m.referee,
+      m.referee_2,
       r.round_name,
       ARRAY_AGG(t.team_name ORDER BY mt.team_order) AS teams
     FROM matches m
@@ -179,7 +184,7 @@ exports.getAllMatchesWithTeams = async (year = null) => {
     JOIN match_teams mt ON m.match_id = mt.match_id
     JOIN teams t ON mt.team_id = t.team_id
     ${yearFilter}
-    GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, r.round_name
+    GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, m.round_id, m.duration, m.category_id, m.referee, m.referee_2, r.round_name
     ORDER BY m.match_date DESC, m.match_time DESC
   `, params);
 
@@ -350,16 +355,31 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
         r.round_name,
         c.name AS category_name,
         ARRAY_AGG(t.team_name ORDER BY mt.team_order) as teams,
+        ARRAY_AGG(mt.team_id ORDER BY mt.team_order) as team_ids,
         ARRAY_AGG(
           COALESCE(goal_counts.goal_count, 0) ORDER BY mt.team_order
-        ) as scores
+        ) as scores,
+        (
+          SELECT JSON_AGG(
+            JSON_BUILD_OBJECT(
+              'player_name', CASE WHEN g.is_own_goal THEN 'Autogol' ELSE p.first_name || ' ' || p.last_name END,
+              'minute', g.goal_minute,
+              'team_id', COALESCE(pt2.team_id, g.team_id),
+              'is_own_goal', g.is_own_goal
+            ) ORDER BY g.goal_minute
+          )
+          FROM goals g
+          LEFT JOIN players p ON g.player_id = p.player_id
+          LEFT JOIN player_teams pt2 ON p.player_id = pt2.player_id
+          WHERE g.match_id = m.match_id
+        ) as scorers
       FROM matches m
       LEFT JOIN rounds r ON m.round_id = r.round_id
       LEFT JOIN categories c ON m.category_id = c.category_id
       LEFT JOIN match_teams mt ON m.match_id = mt.match_id
       LEFT JOIN teams t ON mt.team_id = t.team_id
       LEFT JOIN (
-        SELECT 
+        SELECT
           g.match_id,
           pt.team_id,
           COUNT(*) as goal_count
@@ -372,31 +392,31 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
 
     const params = [];
     const conditions = [];
-    
+
     if (date) {
       conditions.push(`DATE(m.match_date) = $${params.length + 1}`);
       params.push(date);
     }
-    
+
     if (status) {
       conditions.push(`m.status = $${params.length + 1}`);
       params.push(status);
     }
-    
+
     if (conditions.length > 0) {
       query += ` WHERE ${conditions.join(' AND ')}`;
     }
-    
+
     query += `
-      GROUP BY 
-        m.match_id, 
-        m.match_date, 
-        m.match_time, 
-        m.status, 
+      GROUP BY
+        m.match_id,
+        m.match_date,
+        m.match_time,
+        m.status,
         m.category_id,
         m.penalty_home,
         m.penalty_away,
-        r.round_name, 
+        r.round_name,
         c.category_id,
         c.name
       ORDER BY m.match_date, m.match_time
@@ -426,6 +446,8 @@ exports.getMatchFullDetails = async (matchId) => {
       m.penalty_home,
       m.penalty_away,
       m.current_minute,
+      m.referee,
+      m.referee_2,
       c.category_id,
       c.name AS category_name,
       r.round_name,
@@ -536,7 +558,13 @@ exports.getMatchFullDetails = async (matchId) => {
 
 */
 
-exports.getPlayedMatchesForTeam = async (teamId) => {
+exports.getPlayedMatchesForTeam = async (teamId, year = null) => {
+  const params = [teamId];
+  let yearFilter = '';
+  if (year) {
+    params.push(year);
+    yearFilter = `AND m.year = $2`;
+  }
   const result = await pool.query(`
     SELECT
       m.match_id,
@@ -556,14 +584,20 @@ exports.getPlayedMatchesForTeam = async (teamId) => {
     JOIN rounds r ON m.round_id = r.round_id
     LEFT JOIN match_teams opp_mt ON m.match_id = opp_mt.match_id AND opp_mt.team_id != $1
     LEFT JOIN teams opp_t ON opp_mt.team_id = opp_t.team_id
-    WHERE m.status = 'odigrano'
+    WHERE m.status = 'odigrano' ${yearFilter}
     ORDER BY m.match_date DESC, m.match_time DESC
-  `, [teamId]);
+  `, params);
   return result.rows;
 };
 
 // Dohvati iduću utakmicu za dati tim, ili null ako nema
-exports.getNextMatchForTeam = async (teamId) => {
+exports.getNextMatchForTeam = async (teamId, year = null) => {
+  const params = [teamId];
+  let yearFilter = '';
+  if (year) {
+    params.push(year);
+    yearFilter = `AND m.year = $2`;
+  }
   const result = await pool.query(`
     SELECT
       m.match_id,
@@ -576,11 +610,11 @@ exports.getNextMatchForTeam = async (teamId) => {
     JOIN match_teams mt_all ON m.match_id = mt_all.match_id
     JOIN teams t ON mt_all.team_id = t.team_id
     JOIN rounds r ON m.round_id = r.round_id
-    WHERE m.status IN ('zakazana', 'uživo')
+    WHERE m.status IN ('zakazana', 'uživo') ${yearFilter}
     GROUP BY m.match_id, m.match_date, m.match_time, r.round_name
     ORDER BY m.match_date, m.match_time
     LIMIT 1
-  `, [teamId]);
+  `, params);
 
   return result.rows[0] || null;
 };
@@ -782,17 +816,19 @@ exports.updateMatchScores = async (matchId) => {
 };
 */
 
-exports.updateMatch = async (matchId, { match_date, match_time, round_id, duration, category_id }) => {
+exports.updateMatch = async (matchId, { match_date, match_time, round_id, duration, category_id, referee, referee_2 }) => {
   const result = await pool.query(
     `UPDATE matches
      SET match_date    = COALESCE($2, match_date),
          match_time    = COALESCE($3, match_time),
          round_id      = COALESCE($4, round_id),
          duration      = COALESCE($5, duration),
-         category_id   = COALESCE($6, category_id)
+         category_id   = COALESCE($6, category_id),
+         referee       = COALESCE($7, referee),
+         referee_2     = COALESCE($8, referee_2)
      WHERE match_id = $1
      RETURNING *`,
-    [matchId, match_date || null, match_time || null, round_id || null, duration || null, category_id || null]
+    [matchId, match_date || null, match_time || null, round_id || null, duration || null, category_id || null, referee || null, referee_2 || null]
   );
   return result.rows[0];
 };
@@ -1039,6 +1075,8 @@ exports.getMatchFullDetails = async (matchId) => {
       m.penalty_home,
       m.penalty_away,
       m.current_minute,
+      m.referee,
+      m.referee_2,
       c.category_id,
       c.name AS category_name,
       r.round_name,
@@ -1186,6 +1224,8 @@ exports.getMatchFullDetails = async (matchId) => {
       m.penalty_home,
       m.penalty_away,
       m.current_minute,
+      m.referee,
+      m.referee_2,
       c.category_id,
       c.name AS category_name,
       r.round_name,
@@ -1281,6 +1321,8 @@ exports.getMatchFullDetails = async (matchId) => {
     home_team_id: match.home_team_id,
     away_team_name: match.away_team_name,
     away_team_id: match.away_team_id,
+    referee: match.referee,
+    referee_2: match.referee_2,
     home_score: homeScore,
     away_score: awayScore,
     goals: goalsResult.rows,
@@ -1290,7 +1332,7 @@ exports.getMatchFullDetails = async (matchId) => {
 
   console.log('Final result being returned:', result);
   console.log('Duration in final result:', result.duration);
-  
+
   return result;
 };
 

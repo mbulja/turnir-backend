@@ -3,8 +3,9 @@ const Teams = require('../models/teamsModel');
 
 exports.getTeamById = async (req, res) => {
   const teamId = req.params.id;
+  const year = req.query.year ? parseInt(req.query.year) : null;
   try {
-    const team = await Teams.getTeamById(teamId);
+    const team = await Teams.getTeamById(teamId, year);
     if (!team) return res.status(404).json({ error: 'Ekipa nije pronađena.' });
     res.json(team);
   } catch (err) {
@@ -180,15 +181,16 @@ exports.getPlayersByTeam = async (req, res) => {
 };*/
 
 exports.getPlayersByTeam = async (req, res) => {
-    const { team_id } = req.params;
-    try {
-      const players = await Players.getPlayersByTeamPublic(team_id);
-      res.json(players);
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Failed to retrieve players by team' });
-    }
+  const { team_id } = req.params;
+  const year = req.query.year ? parseInt(req.query.year) : null;
+  try {
+    const players = await Players.getPlayersByTeamPublic(team_id, year);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to retrieve players by team' });
   }
+}
 
 
 exports.searchPlayers = async (req, res) => {
@@ -241,8 +243,9 @@ exports.getTopScorersByCategory = async (req, res) => {
 
 exports.getPlayedMatchesForTeam = async (req, res) => {
   const teamId = req.params.team_id;
+  const year = req.query.year ? parseInt(req.query.year) : null;
   try {
-    const matches = await Matches.getPlayedMatchesForTeam(teamId);
+    const matches = await Matches.getPlayedMatchesForTeam(teamId, year);
     res.json(matches);
   } catch (err) {
     console.error(err);
@@ -252,8 +255,9 @@ exports.getPlayedMatchesForTeam = async (req, res) => {
 
 exports.getNextMatchForTeam = async (req, res) => {
   const teamId = req.params.team_id;
+  const year = req.query.year ? parseInt(req.query.year) : null;
   try {
-    const match = await Matches.getNextMatchForTeam(teamId);
+    const match = await Matches.getNextMatchForTeam(teamId, year);
     res.json(match);
   } catch (err) {
     console.error(err);
@@ -263,9 +267,9 @@ exports.getNextMatchForTeam = async (req, res) => {
 
 exports.getTeamStatistics = async (req, res) => {
   const teamId = req.params.team_id;
-
+  const year = req.query.year ? parseInt(req.query.year) : null;
   try {
-    const stats = await Teams.getTeamStatistics(teamId);
+    const stats = await Teams.getTeamStatistics(teamId, year);
     res.json(stats);
   } catch (err) {
     console.error(err);
@@ -277,7 +281,8 @@ const Sponsors = require('../models/sponsorsModel');
 
 exports.getSponsors = async (req, res) => {
   try {
-    const sponsors = await Sponsors.getAllSponsors();
+    const year = req.query.year ? parseInt(req.query.year) : null;
+    const sponsors = await Sponsors.getAllSponsors(year);
     res.json(sponsors);
   } catch (err) {
     console.error(err);

@@ -33,10 +33,11 @@ const upload = multer({
   }
 });
 
-// Get all news (public)
+// Get all news (public), optionally filtered by ?year=
 exports.getAllNews = async (req, res) => {
   try {
-    const news = await News.getAllNews();
+    const year = req.query.year ? parseInt(req.query.year) : null;
+    const news = await News.getAllNews(year);
     res.json(news);
   } catch (err) {
     console.error(err);

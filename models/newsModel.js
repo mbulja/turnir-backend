@@ -92,11 +92,19 @@ exports.deleteNews = async (newsId) => {
 
 const pool = require('../db'); // Tvoja PostgreSQL konekcija
 
-// Get all news
-exports.getAllNews = async () => {
+// Get all news, optionally filtered by year
+exports.getAllNews = async (year = null) => {
   try {
-    const query = 'SELECT * FROM news ORDER BY date DESC';
-    const result = await pool.query(query);
+    const params = [];
+    let where = '';
+    if (year) {
+      params.push(year);
+      where = 'WHERE year = $1';
+    }
+    const result = await pool.query(
+      `SELECT * FROM news ${where} ORDER BY date DESC`,
+      params
+    );
     return result.rows;
   } catch (err) {
     console.error('Error fetching news:', err);
@@ -105,14 +113,14 @@ exports.getAllNews = async () => {
 };
 
 // Add news
-exports.addNews = async (title, content, description, image, author) => {
+exports.addNews = async (title, content, description, image, author, year = null) => {
   try {
     const query = `
-      INSERT INTO news (title, content, description, image, author, date) 
-      VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP) 
+      INSERT INTO news (title, content, description, image, author, date, year)
+      VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6)
       RETURNING *
     `;
-    const values = [title, content, description || '', image || '', author];
+    const values = [title, content, description || '', image || '', author, year];
     const result = await pool.query(query, values);
     return result.rows[0];
   } catch (err) {
