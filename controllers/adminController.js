@@ -1067,8 +1067,7 @@ exports.uploadImage = async (req, res) => {
           folder: cloudinaryFolder,
           resource_type: 'image',
           transformation: [
-            { quality: 'auto' },
-            { fetch_format: 'auto' }
+            { quality: 'auto' }
           ]
         },
         (error, result) => {
