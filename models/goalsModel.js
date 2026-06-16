@@ -61,31 +61,74 @@ exports.getTopScorersByCategory = async (categoryId, year = null) => {
     try {
         const params = [categoryId];
         let yearFilter = '';
+        let tiebreakJoin = '';
+        let tiebreakSelect = '';
+        let tiebreakGroup = '';
+        let orderBy = 'ORDER BY goals DESC';
+
         if (year) {
             params.push(year);
-            yearFilter = `AND m.year = $${params.length}`;
+            const yearParam = `$${params.length}`;
+            yearFilter = `AND m.year = ${yearParam}`;
+            tiebreakJoin = `LEFT JOIN top_scorer_ranks tsr ON tsr.player_id = p.player_id AND tsr.category_id = $1 AND tsr.year = ${yearParam}`;
+            tiebreakSelect = `, COALESCE(tsr.tiebreak_position, 999999) AS tiebreak_position`;
+            tiebreakGroup = `, tsr.tiebreak_position`;
+            orderBy = 'ORDER BY goals DESC, COALESCE(tsr.tiebreak_position, 999999) ASC';
         }
+
         const result = await pool.query(
             `SELECT
                 p.player_id,
                 p.first_name,
                 p.last_name,
                 t.team_name,
+                pt.team_id,
                 COUNT(g.goal_id) AS goals
+                ${tiebreakSelect}
             FROM players p
             JOIN goals g ON p.player_id = g.player_id
-            JOIN player_teams pt ON p.player_id = pt.player_id
-            JOIN teams t ON pt.team_id = t.team_id
+                AND (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
             JOIN matches m ON g.match_id = m.match_id
-            WHERE m.category_id = $1 AND p.first_name NOT ILIKE '%autogol%' ${yearFilter}
-            GROUP BY p.player_id, p.first_name, p.last_name, t.team_name
-            ORDER BY goals DESC`,
+            JOIN player_teams pt ON pt.player_id = p.player_id
+                AND pt.year = m.year
+                AND pt.team_id IN (
+                    SELECT mt.team_id FROM match_teams mt WHERE mt.match_id = g.match_id
+                )
+            JOIN teams t ON t.team_id = pt.team_id
+            ${tiebreakJoin}
+            WHERE m.category_id = $1
+                AND (p.is_dummy_player = FALSE OR p.is_dummy_player IS NULL)
+                ${yearFilter}
+            GROUP BY p.player_id, p.first_name, p.last_name, t.team_name, pt.team_id${tiebreakGroup}
+            ${orderBy}`,
             params
         );
         return result.rows;
     } catch (error) {
         console.error("Error fetching top scorers by category:", error);
         throw error;
+    }
+};
+
+exports.upsertScorerTiebreaks = async (categoryId, year, rankings) => {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        for (const { player_id, tiebreak_position } of rankings) {
+            await client.query(
+                `INSERT INTO top_scorer_ranks (player_id, category_id, year, tiebreak_position)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (player_id, category_id, year)
+                 DO UPDATE SET tiebreak_position = EXCLUDED.tiebreak_position`,
+                [player_id, categoryId, year, tiebreak_position]
+            );
+        }
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
     }
 };
 exports.getGoalStatistics = async () => {

@@ -2,7 +2,7 @@ const pool = require('../db');
 
 exports.getAllTournaments = async () => {
   const result = await pool.query(
-    `SELECT year, name, start_date, end_date, status, logo_url,
+    `SELECT year, name, start_date, end_date, status, logo_url, about_image_url,
             reg_seniori, reg_mladi, reg_veterani
      FROM tournaments
      ORDER BY year DESC`
@@ -12,7 +12,7 @@ exports.getAllTournaments = async () => {
 
 exports.getTournamentByYear = async (year) => {
   const result = await pool.query(
-    `SELECT year, name, start_date, end_date, status, logo_url,
+    `SELECT year, name, start_date, end_date, status, logo_url, about_image_url,
             reg_seniori, reg_mladi, reg_veterani
      FROM tournaments WHERE year = $1`,
     [year]
@@ -36,15 +36,16 @@ exports.insertTournament = async (year, name, startDate, endDate, status = 'pend
   return result.rows[0];
 };
 
-exports.updateTournament = async (year, name, startDate, endDate, status, logoUrl, regSeniori, regMladi, regVeterani) => {
+exports.updateTournament = async (year, name, startDate, endDate, status, logoUrl, regSeniori, regMladi, regVeterani, aboutImageUrl) => {
   const result = await pool.query(
     `UPDATE tournaments SET name=$2, start_date=$3, end_date=$4, status=$5,
      logo_url=COALESCE($6, logo_url),
      reg_seniori=$7, reg_mladi=$8, reg_veterani=$9,
+     about_image_url=COALESCE($10, about_image_url),
      updated_at=now()
      WHERE year=$1 RETURNING *`,
     [year, name, startDate, endDate, status, logoUrl ?? null,
-     regSeniori ?? null, regMladi ?? null, regVeterani ?? null]
+     regSeniori ?? null, regMladi ?? null, regVeterani ?? null, aboutImageUrl ?? null]
   );
   return result.rows[0];
 };

@@ -1,4 +1,4 @@
-const pool = require('../db');
+﻿const pool = require('../db');
 
 exports.getAllMatches = async () => {
   const result = await pool.query(`
@@ -344,7 +344,7 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
   
   try {
     let query = `
-      SELECT 
+      SELECT
         m.match_id,
         m.match_date,
         m.match_time,
@@ -356,21 +356,27 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
         c.name AS category_name,
         ARRAY_AGG(t.team_name ORDER BY mt.team_order) as teams,
         ARRAY_AGG(mt.team_id ORDER BY mt.team_order) as team_ids,
-        ARRAY_AGG(
-          COALESCE(goal_counts.goal_count, 0) ORDER BY mt.team_order
-        ) as scores,
+        ARRAY_AGG(COALESCE(mt.score, 0) ORDER BY mt.team_order) as scores,
         (
           SELECT JSON_AGG(
             JSON_BUILD_OBJECT(
               'player_name', CASE WHEN g.is_own_goal THEN 'Autogol' ELSE p.first_name || ' ' || p.last_name END,
               'minute', g.goal_minute,
-              'team_id', COALESCE(pt2.team_id, g.team_id),
+              'team_id', CASE
+                WHEN g.is_own_goal THEN g.team_id
+                ELSE (
+                  SELECT pt2.team_id FROM player_teams pt2
+                  WHERE pt2.player_id = g.player_id
+                    AND pt2.year = m.year
+                    AND pt2.team_id IN (SELECT mt2.team_id FROM match_teams mt2 WHERE mt2.match_id = g.match_id)
+                  LIMIT 1
+                )
+              END,
               'is_own_goal', g.is_own_goal
             ) ORDER BY g.goal_minute
           )
           FROM goals g
           LEFT JOIN players p ON g.player_id = p.player_id
-          LEFT JOIN player_teams pt2 ON p.player_id = pt2.player_id
           WHERE g.match_id = m.match_id
         ) as scorers
       FROM matches m
@@ -378,16 +384,6 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
       LEFT JOIN categories c ON m.category_id = c.category_id
       LEFT JOIN match_teams mt ON m.match_id = mt.match_id
       LEFT JOIN teams t ON mt.team_id = t.team_id
-      LEFT JOIN (
-        SELECT
-          g.match_id,
-          pt.team_id,
-          COUNT(*) as goal_count
-        FROM goals g
-        JOIN players p ON g.player_id = p.player_id
-        JOIN player_teams pt ON p.player_id = pt.player_id
-        GROUP BY g.match_id, pt.team_id
-      ) goal_counts ON m.match_id = goal_counts.match_id AND mt.team_id = goal_counts.team_id
     `;
 
     const params = [];
@@ -621,43 +617,55 @@ exports.getNextMatchForTeam = async (teamId, year = null) => {
 
 exports.updateMatchScores = async (matchId) => {
   const client = await pool.connect();
-
   try {
     await client.query('BEGIN');
 
-    // Prebroji golove po timu u utakmici
-    const goalsRes = await client.query(`
-      SELECT pt.team_id, COUNT(*) AS goal_count
-      FROM goals g
-      JOIN players p ON g.player_id = p.player_id
-      JOIN player_teams pt ON p.player_id = pt.player_id
-      WHERE g.match_id = $1
-      GROUP BY pt.team_id
-    `, [matchId]);
-
-    // Dohvati timove iz utakmice
     const matchTeamsRes = await client.query(
-      'SELECT team_id FROM match_teams WHERE match_id = $1',
+      'SELECT team_id FROM match_teams WHERE match_id = $1 ORDER BY team_id',
       [matchId]
     );
-
     const matchTeams = matchTeamsRes.rows.map(row => row.team_id);
-
-    // Inicijaliziraj score na 0 za sve timove
     const scores = {};
     matchTeams.forEach(teamId => scores[teamId] = 0);
 
-    goalsRes.rows.forEach(row => {
-      scores[row.team_id] = parseInt(row.goal_count, 10);
+    // Regular goals: filter player_teams by year and by teams in this match
+    const regularGoalsRes = await client.query(`
+      SELECT pt.team_id, COUNT(*) AS goal_count
+      FROM goals g
+      JOIN players p ON g.player_id = p.player_id
+      JOIN matches m ON m.match_id = g.match_id
+      JOIN player_teams pt ON pt.player_id = p.player_id AND pt.year = m.year
+      JOIN match_teams mt ON mt.match_id = g.match_id AND mt.team_id = pt.team_id
+      WHERE g.match_id = $1 AND (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
+      GROUP BY pt.team_id
+    `, [matchId]);
+
+    regularGoalsRes.rows.forEach(row => {
+      if (scores[row.team_id] !== undefined) {
+        scores[row.team_id] = parseInt(row.goal_count, 10);
+      }
     });
 
-    // Updateaj score za svaki tim u match_teams
+    // Own goals: give point to the opposing team
+    const ownGoalsRes = await client.query(`
+      SELECT team_id, COUNT(*) AS own_goal_count
+      FROM goals
+      WHERE match_id = $1 AND is_own_goal = TRUE
+      GROUP BY team_id
+    `, [matchId]);
+
+    ownGoalsRes.rows.forEach(row => {
+      const opposingTeamId = matchTeams.find(id => id !== row.team_id);
+      if (opposingTeamId !== undefined) {
+        scores[opposingTeamId] += parseInt(row.own_goal_count, 10);
+      }
+    });
+
     for (const teamId of matchTeams) {
-      await client.query(`
-        UPDATE match_teams
-        SET score = $1
-        WHERE match_id = $2 AND team_id = $3
-      `, [scores[teamId], matchId, teamId]);
+      await client.query(
+        'UPDATE match_teams SET score = $1 WHERE match_id = $2 AND team_id = $3',
+        [scores[teamId] ?? 0, matchId, teamId]
+      );
     }
 
     await client.query('COMMIT');
@@ -1209,13 +1217,13 @@ JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_id != mt1.team_id
   return result;
 };
 */
-//stavljena 11.7
+//stavljena 11.7 (fixed: autogol support + year filter to prevent duplicate goals)
 exports.getMatchFullDetails = async (matchId) => {
   console.log('Fetching match details for ID:', matchId);
-  
+
   // Get basic match info with category using team_order
   const matchResult = await pool.query(`
-    SELECT 
+    SELECT
       m.match_id,
       m.match_date,
       m.match_time,
@@ -1233,7 +1241,9 @@ exports.getMatchFullDetails = async (matchId) => {
       t1.team_name as home_team_name,
       t1.team_id as home_team_id,
       t2.team_name as away_team_name,
-      t2.team_id as away_team_id
+      t2.team_id as away_team_id,
+      mt1.score AS home_score_db,
+      mt2.score AS away_score_db
     FROM matches m
     JOIN categories c ON m.category_id = c.category_id
     JOIN rounds r ON m.round_id = r.round_id
@@ -1254,55 +1264,91 @@ exports.getMatchFullDetails = async (matchId) => {
   console.log('Match data retrieved:', match);
   console.log('Duration from database:', match.duration, 'type:', typeof match.duration);
 
-  // Get goals with player details and minutes
+  // Get goals -- LEFT JOIN handles autogols (null player_id); year filter prevents cross-season duplicates
   const goalsResult = await pool.query(`
-    SELECT 
+    SELECT
       g.goal_id,
+      g.player_id,
       g.goal_minute AS minute,
-      p.first_name || ' ' || p.last_name as player_name,
-      t.team_name
+      CASE
+        WHEN g.is_own_goal THEN 'Autogol'
+        ELSE p.first_name || ' ' || p.last_name
+      END AS player_name,
+      CASE
+        WHEN g.is_own_goal THEN t_own.team_name
+        ELSE t_reg.team_name
+      END AS team_name,
+      CASE
+        WHEN g.is_own_goal THEN g.team_id
+        ELSE t_reg.team_id
+      END AS team_id,
+      g.is_own_goal
     FROM goals g
-    JOIN players p ON g.player_id = p.player_id
-    JOIN player_teams pt ON p.player_id = pt.player_id
-    JOIN teams t ON pt.team_id = t.team_id
+    JOIN matches m_ref ON m_ref.match_id = g.match_id
+    LEFT JOIN players p ON g.player_id = p.player_id
+    LEFT JOIN player_teams pt ON pt.player_id = p.player_id
+      AND pt.year = m_ref.year
+      AND pt.team_id IN (SELECT mt.team_id FROM match_teams mt WHERE mt.match_id = g.match_id)
+    LEFT JOIN teams t_reg ON t_reg.team_id = pt.team_id
+    LEFT JOIN teams t_own ON t_own.team_id = g.team_id
     WHERE g.match_id = $1
     ORDER BY g.goal_minute
   `, [matchId]);
 
-  // Get cards with player details and minutes  
+  // Get cards -- year filter prevents cross-season duplicates
   const cardsResult = await pool.query(`
-    SELECT 
+    SELECT
       c.card_id,
+      c.player_id,
       ct.name AS card_type,
       c.minute,
       p.first_name || ' ' || p.last_name as player_name,
-      t.team_name
+      t.team_name,
+      pt.team_id
     FROM cards c
     JOIN card_types ct ON c.card_type_id = ct.card_type_id
     JOIN players p ON c.player_id = p.player_id
-    JOIN player_teams pt ON p.player_id = pt.player_id
-    JOIN teams t ON pt.team_id = t.team_id
+    JOIN matches m_ref ON m_ref.match_id = c.match_id
+    JOIN player_teams pt ON pt.player_id = p.player_id
+      AND pt.year = m_ref.year
+      AND pt.team_id IN (SELECT mt.team_id FROM match_teams mt WHERE mt.match_id = c.match_id)
+    JOIN teams t ON t.team_id = pt.team_id
     WHERE c.match_id = $1
     ORDER BY c.minute
   `, [matchId]);
 
-  // Get players who played
+  // Get players who played -- year filter prevents cross-season duplicates
   const playersResult = await pool.query(`
-    SELECT 
+    SELECT
       p.player_id,
       p.first_name,
       p.last_name,
       pt.team_id
     FROM match_players mp
     JOIN players p ON mp.player_id = p.player_id
-    JOIN player_teams pt ON p.player_id = pt.player_id
+    JOIN matches m_ref ON m_ref.match_id = mp.match_id
+    JOIN player_teams pt ON pt.player_id = p.player_id
+      AND pt.year = m_ref.year
+      AND pt.team_id IN (SELECT mt.team_id FROM match_teams mt WHERE mt.match_id = mp.match_id)
     WHERE mp.match_id = $1
     ORDER BY pt.team_id, p.first_name
   `, [matchId]);
 
-  // Calculate scores
-  const homeScore = goalsResult.rows.filter(g => g.team_name === match.home_team_name).length;
-  const awayScore = goalsResult.rows.filter(g => g.team_name === match.away_team_name).length;
+  // Calculate scores accounting for own goals (own goal benefits the opposing team)
+  const homeScoreFromGoals = goalsResult.rows.filter(g =>
+    g.is_own_goal ? g.team_name === match.away_team_name : g.team_name === match.home_team_name
+  ).length;
+  const awayScoreFromGoals = goalsResult.rows.filter(g =>
+    g.is_own_goal ? g.team_name === match.home_team_name : g.team_name === match.away_team_name
+  ).length;
+
+  // Walkover: no goals recorded but match_teams.score is non-zero (3:0 set by walkovertMatch)
+  const totalGoals = goalsResult.rows.length;
+  const homeScoreDb = match.home_score_db ?? 0;
+  const awayScoreDb = match.away_score_db ?? 0;
+  const is_walkover = totalGoals === 0 && (homeScoreDb > 0 || awayScoreDb > 0);
+  const homeScore = is_walkover ? homeScoreDb : homeScoreFromGoals;
+  const awayScore = is_walkover ? awayScoreDb : awayScoreFromGoals;
 
   const result = {
     match_id: match.match_id,
@@ -1325,6 +1371,7 @@ exports.getMatchFullDetails = async (matchId) => {
     referee_2: match.referee_2,
     home_score: homeScore,
     away_score: awayScore,
+    is_walkover,
     goals: goalsResult.rows,
     cards: cardsResult.rows,
     players: playersResult.rows

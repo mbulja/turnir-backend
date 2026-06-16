@@ -192,6 +192,18 @@ exports.getPlayersByTeam = async (req, res) => {
   }
 }
 
+exports.getPlayerCareer = async (req, res) => {
+  const { player_id } = req.params;
+  try {
+    const data = await Players.getPlayerCareer(player_id);
+    if (!data) return res.status(404).json({ error: 'Igrač nije pronađen.' });
+    res.json(data);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju karijere igrača.' });
+  }
+};
+
 
 exports.searchPlayers = async (req, res) => {
   const { team_id, query } = req.query;
@@ -202,6 +214,84 @@ exports.searchPlayers = async (req, res) => {
 
   try {
     const players = await Players.searchPlayersByName(team_id, query);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri pretraživanju igrača.' });
+  }
+};
+
+exports.getPlayersBySeason = async (req, res) => {
+  const { year, category_id } = req.query;
+  if (!year) return res.status(400).json({ error: 'year je obavezan.' });
+  try {
+    const players = await Players.getPlayersBySeason(parseInt(year), category_id ? parseInt(category_id) : null);
+    res.json(players);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju igrača sezone.' });
+  }
+};
+
+exports.getSeasonAwards = async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT sa.award_type, sa.year, sa.category_id,
+        c.name AS category_name,
+        sa.player_id,
+        p.first_name || ' ' || p.last_name AS player_name
+      FROM season_awards sa
+      JOIN categories c ON c.category_id = sa.category_id
+      JOIN players p ON p.player_id = sa.player_id
+      ORDER BY sa.year DESC, sa.category_id ASC,
+        CASE sa.award_type
+          WHEN 'best_scorer'     THEN 1
+          WHEN 'best_player'     THEN 2
+          WHEN 'best_goalkeeper' THEN 3
+          ELSE 4
+        END
+    `);
+    // Group by year
+    const byYear = {};
+    for (const row of result.rows) {
+      if (!byYear[row.year]) byYear[row.year] = { year: row.year, awards: [] };
+      byYear[row.year].awards.push(row);
+    }
+    res.json(Object.values(byYear).sort((a, b) => b.year - a.year));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju nagrada.' });
+  }
+};
+
+exports.getTeamSeasons = async (req, res) => {
+  const { team_id } = req.params;
+  try {
+    const seasons = await Teams.getTeamSeasons(team_id);
+    res.json(seasons);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju sezona ekipe.' });
+  }
+};
+
+exports.searchTeamsGlobal = async (req, res) => {
+  const { q } = req.query;
+  if (!q || q.length < 2) return res.json([]);
+  try {
+    const teams = await Teams.searchTeamsGlobal(q);
+    res.json(teams);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri pretraživanju ekipa.' });
+  }
+};
+
+exports.searchPlayersGlobal = async (req, res) => {
+  const { q } = req.query;
+  if (!q || q.length < 2) return res.json([]);
+  try {
+    const players = await Players.searchPlayersGlobal(q);
     res.json(players);
   } catch (err) {
     console.error(err);
@@ -274,6 +364,17 @@ exports.getTeamStatistics = async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Greška pri dohvaćanju statistike tima.' });
+  }
+};
+
+exports.getTeamChampionships = async (req, res) => {
+  const teamId = req.params.team_id;
+  try {
+    const championships = await Teams.getTeamChampionships(teamId);
+    res.json(championships);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri dohvaćanju naslova ekipe.' });
   }
 };
 
@@ -425,6 +526,29 @@ exports.getGoalsByMatch = async (req, res) => {
     res.status(500).json({ error: 'Failed to retrieve goals by match' });
   }
 };
+
+exports.getHallOfFame = async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT hof.year, hof.category_id, hof.team_id, hof.winner_name, c.name AS category_name
+      FROM hall_of_fame hof
+      JOIN categories c ON c.category_id = hof.category_id
+      ORDER BY hof.year DESC, hof.category_id ASC
+    `);
+    // Group by year
+    const grouped = {};
+    for (const row of result.rows) {
+      if (!grouped[row.year]) grouped[row.year] = [];
+      grouped[row.year].push(row);
+    }
+    const years = Object.keys(grouped).map(Number).sort((a, b) => b - a);
+    res.json(years.map(y => ({ year: y, entries: grouped[y] })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
 
 
 

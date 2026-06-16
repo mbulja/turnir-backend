@@ -151,6 +151,9 @@ exports.addPlayer = async (req, res) => {
     res.status(201).json({ message: 'Igrač uspješno dodan.', player: newPlayer });
   } catch (err) {
     console.error(err);
+    if (err.code === 'CATEGORY_CONFLICT') {
+      return res.status(409).json({ error: err.message });
+    }
     res.status(500).json({ error: err.message });
   }
 };
@@ -1439,11 +1442,11 @@ exports.addTournament = async (req, res) => {
 
 exports.updateTournament = async (req, res) => {
   const year = req.params.year;
-  const { name, start_date, end_date, status, logo_url, reg_seniori, reg_mladi, reg_veterani } = req.body;
+  const { name, start_date, end_date, status, logo_url, reg_seniori, reg_mladi, reg_veterani, about_image_url } = req.body;
   try {
     const tournament = await Tournament.updateTournament(
       year, name, start_date, end_date, status, logo_url,
-      reg_seniori, reg_mladi, reg_veterani
+      reg_seniori, reg_mladi, reg_veterani, about_image_url
     );
     if (!tournament) return res.status(404).json({ error: 'Turnir nije pronađen.' });
     res.json({ message: 'Turnir ažuriran.', tournament });
@@ -1580,6 +1583,169 @@ exports.slotWalkover = async (req, res) => {
   try {
     const result = await Bracket.slotWalkover(slot_id_a, loser_team_id);
     res.json({ message: 'Predaja evidentirana iz kostura.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
+exports.getAwards = async (req, res) => {
+  const { category_id, year } = req.query;
+  if (!year) return res.status(400).json({ error: 'year is required' });
+  try {
+    let query, params;
+    if (category_id) {
+      query = `SELECT sa.award_type, sa.player_id, sa.category_id, sa.year,
+                      p.first_name, p.last_name
+               FROM season_awards sa
+               JOIN players p ON p.player_id = sa.player_id
+               WHERE sa.category_id = $1 AND sa.year = $2`;
+      params = [category_id, year];
+    } else {
+      query = `SELECT sa.award_type, sa.player_id, sa.category_id, sa.year,
+                      p.first_name, p.last_name
+               FROM season_awards sa
+               JOIN players p ON p.player_id = sa.player_id
+               WHERE sa.year = $1`;
+      params = [year];
+    }
+    const result = await pool.query(query, params);
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.setAward = async (req, res) => {
+  const { category_id, year, award_type, player_id } = req.body;
+  if (!category_id || !year || !award_type) {
+    return res.status(400).json({ error: 'category_id, year i award_type su obavezni' });
+  }
+  try {
+    if (player_id === null || player_id === undefined || player_id === '') {
+      await pool.query(
+        `DELETE FROM season_awards WHERE category_id = $1 AND year = $2 AND award_type = $3`,
+        [category_id, year, award_type]
+      );
+    } else {
+      await pool.query(`
+        INSERT INTO season_awards (player_id, category_id, year, award_type)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (category_id, year, award_type)
+        DO UPDATE SET player_id = EXCLUDED.player_id
+      `, [player_id, category_id, year, award_type]);
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.getPlayersByCategory = async (req, res) => {
+  const { category_id, year } = req.query;
+  if (!category_id || !year) return res.status(400).json({ error: 'category_id i year su obavezni' });
+  try {
+    const result = await pool.query(`
+      SELECT DISTINCT p.player_id, p.first_name, p.last_name,
+             COALESCE(ts.team_name, t.team_name) AS team_name
+      FROM players p
+      JOIN player_teams pt ON pt.player_id = p.player_id AND pt.year = $2
+      JOIN teams t ON t.team_id = pt.team_id
+      LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = $2
+      WHERE (ts.category_id = $1 OR (ts.category_id IS NULL AND t.category_id = $1))
+        AND (p.is_dummy_player = FALSE OR p.is_dummy_player IS NULL)
+      ORDER BY p.last_name, p.first_name
+    `, [category_id, year]);
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.getHallOfFameAdmin = async (req, res) => {
+  const { year } = req.query;
+  try {
+    let query, params;
+    if (year) {
+      query = `SELECT hof.year, hof.category_id, hof.team_id, hof.winner_name, c.name AS category_name
+               FROM hall_of_fame hof
+               JOIN categories c ON c.category_id = hof.category_id
+               WHERE hof.year = $1 ORDER BY hof.category_id`;
+      params = [year];
+    } else {
+      query = `SELECT hof.year, hof.category_id, hof.team_id, hof.winner_name, c.name AS category_name
+               FROM hall_of_fame hof
+               JOIN categories c ON c.category_id = hof.category_id
+               ORDER BY hof.year DESC, hof.category_id`;
+      params = [];
+    }
+    const result = await pool.query(query, params);
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.upsertHallOfFame = async (req, res) => {
+  const { year, category_id, team_id, winner_name } = req.body;
+  if (!year || !category_id || !winner_name) {
+    return res.status(400).json({ error: 'year, category_id i winner_name su obavezni' });
+  }
+  try {
+    await pool.query(`
+      INSERT INTO hall_of_fame (year, category_id, team_id, winner_name)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (year, category_id)
+      DO UPDATE SET team_id = EXCLUDED.team_id, winner_name = EXCLUDED.winner_name
+    `, [year, category_id, team_id || null, winner_name]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.deleteHallOfFame = async (req, res) => {
+  const { year, category_id } = req.params;
+  try {
+    await pool.query(
+      `DELETE FROM hall_of_fame WHERE year = $1 AND category_id = $2`,
+      [year, category_id]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+};
+
+exports.getTopScorersByCategory = async (req, res) => {
+  const { category_id, year } = req.query;
+  if (!category_id) return res.status(400).json({ error: 'category_id is required' });
+  try {
+    const scorers = await Goals.getTopScorersByCategory(
+      parseInt(category_id),
+      year ? parseInt(year) : null
+    );
+    res.json(scorers);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
+exports.updateScorerTiebreaks = async (req, res) => {
+  const { category_id, year, rankings } = req.body;
+  if (!category_id || !year || !Array.isArray(rankings)) {
+    return res.status(400).json({ error: 'category_id, year i rankings su obavezni' });
+  }
+  try {
+    await Goals.upsertScorerTiebreaks(parseInt(category_id), parseInt(year), rankings);
+    res.json({ success: true });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Greška: ' + err.message });

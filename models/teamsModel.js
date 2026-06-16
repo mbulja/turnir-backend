@@ -62,11 +62,10 @@ exports.insertTeam = async (team_name, category_id, year, team_photo) => {
     const team = teamResult.rows[0];
     if (year && category_id) {
       await client.query(
-        `INSERT INTO team_seasons (team_id, year, category_id)
-         VALUES ($1, $2, $3)
+        `INSERT INTO team_seasons (team_id, year, category_id, team_photo)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (team_id, year) DO NOTHING`,
-        [team.team_id, year, category_id]
-        // team_name/team_photo intentionally NULL here — the base teams record is the canonical name for new teams
+        [team.team_id, year, category_id, team_photo || null]
       );
     }
     await client.query('COMMIT');
@@ -116,37 +115,63 @@ exports.getTeamStatistics = async (teamId) => {
 exports.getTeamStatistics = async (teamId, year = null) => {
   const result = await pool.query(`
     WITH team_players AS (
-      SELECT p.player_id, p.birth_date
+      SELECT DISTINCT p.player_id, p.birth_date
       FROM players p
       JOIN player_teams pt ON p.player_id = pt.player_id
       WHERE pt.team_id = $1
+        AND (p.is_dummy_player = FALSE OR p.is_dummy_player IS NULL)
         AND p.first_name NOT ILIKE '%autogol%'
         AND ($2::integer IS NULL OR pt.year = $2)
     ),
     goals_scored AS (
-      SELECT COUNT(g.goal_id) AS scored
+      SELECT COUNT(DISTINCT g.goal_id) AS scored
       FROM goals g
       JOIN matches m ON g.match_id = m.match_id
-      JOIN players p ON g.player_id = p.player_id
-      JOIN player_teams pt ON p.player_id = pt.player_id
-      WHERE pt.team_id = $1
-        AND ($2::integer IS NULL OR m.year = $2)
+      WHERE ($2::integer IS NULL OR m.year = $2)
+        AND g.match_id IN (SELECT match_id FROM match_teams WHERE team_id = $1)
+        AND (
+          -- Regular goal by a player from this team (year-correct)
+          (
+            (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
+            AND EXISTS (
+              SELECT 1 FROM player_teams pt
+              WHERE pt.player_id = g.player_id
+                AND pt.team_id = $1
+                AND pt.year = m.year
+            )
+          )
+          OR
+          -- Own goal committed by opponent (benefits this team)
+          (g.is_own_goal = TRUE AND g.team_id != $1)
+        )
     ),
     goals_conceded AS (
-      SELECT COUNT(g.goal_id) AS conceded
+      SELECT COUNT(DISTINCT g.goal_id) AS conceded
       FROM goals g
       JOIN matches m ON g.match_id = m.match_id
-      JOIN players p ON g.player_id = p.player_id
-      JOIN player_teams pt ON p.player_id = pt.player_id
-      WHERE pt.team_id != $1
+      WHERE ($2::integer IS NULL OR m.year = $2)
         AND g.match_id IN (SELECT match_id FROM match_teams WHERE team_id = $1)
-        AND ($2::integer IS NULL OR m.year = $2)
+        AND (
+          -- Regular goal by opponent (player NOT from this team)
+          (
+            (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
+            AND g.player_id IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM player_teams pt
+              WHERE pt.player_id = g.player_id
+                AND pt.team_id = $1
+                AND pt.year = m.year
+            )
+          )
+          OR
+          -- Own goal committed by this team
+          (g.is_own_goal = TRUE AND g.team_id = $1)
+        )
     )
     SELECT
-      AVG(EXTRACT(YEAR FROM AGE(CURRENT_DATE, birth_date)))::NUMERIC(5,2) AS average_age,
+      (SELECT AVG(EXTRACT(YEAR FROM AGE(CURRENT_DATE, birth_date)))::NUMERIC(5,2) FROM team_players) AS average_age,
       (SELECT scored FROM goals_scored) AS goals_scored,
-      (SELECT conceded FROM goals_conceded) AS goals_conceded
-    FROM team_players;
+      (SELECT conceded FROM goals_conceded) AS goals_conceded;
   `, [teamId, year]);
 
   return result.rows[0];
@@ -154,12 +179,39 @@ exports.getTeamStatistics = async (teamId, year = null) => {
 
 
 exports.updateTeam = async (teamId, teamName, categoryId, year, teamPhoto) => {
-  const result = await pool.query(
-    `UPDATE teams SET team_name = $1, category_id = $2, year = $3, team_photo = $4 
-     WHERE team_id = $5 RETURNING *`,
-    [teamName, categoryId, year, teamPhoto, teamId]
-  );
-  return result.rows[0];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    let teamRow;
+    if (year) {
+      // Season-specific: write name, category and photo to team_seasons for this year only
+      await client.query(
+        `UPDATE team_seasons
+         SET team_name  = $1,
+             category_id = $2,
+             team_photo  = CASE WHEN $3::text IS NOT NULL THEN $3::text ELSE team_photo END
+         WHERE team_id = $4 AND year = $5`,
+        [teamName, categoryId, teamPhoto || null, teamId, year]
+      );
+      const r = await client.query('SELECT * FROM teams WHERE team_id = $1', [teamId]);
+      teamRow = r.rows[0];
+    } else {
+      // No year context: update base teams table
+      const r = await client.query(
+        `UPDATE teams SET team_name = $1, category_id = $2, year = $3, team_photo = $4
+         WHERE team_id = $5 RETURNING *`,
+        [teamName, categoryId, year, teamPhoto, teamId]
+      );
+      teamRow = r.rows[0];
+    }
+    await client.query('COMMIT');
+    return teamRow;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 };
 
 exports.deleteTeam = async (teamId) => {
@@ -203,12 +255,98 @@ exports.getTeamsAvailableForSeason = async (year) => {
 
 exports.getTeamSeasons = async (teamId) => {
   const result = await pool.query(
-    `SELECT ts.year, ts.category_id, c.name AS category_name
+    `SELECT ts.year, ts.category_id, c.name AS category_name,
+       COALESCE(ts.team_name, t.team_name) AS team_name,
+       COALESCE(ts.team_photo, t.team_photo) AS team_photo
      FROM team_seasons ts
+     JOIN teams t ON t.team_id = ts.team_id
      LEFT JOIN categories c ON ts.category_id = c.category_id
      WHERE ts.team_id = $1
      ORDER BY ts.year DESC`,
     [teamId]
   );
+  return result.rows;
+};
+
+const LEGACY_CHAMPIONSHIPS = {
+  'cestogradnja': [
+    { year: 2023, category_name: 'Seniori' },
+  ],
+  'cb leonarda': [
+    { year: 2023, category_name: 'Veterani' },
+    { year: 2022, category_name: 'Veterani' },
+  ],
+  'podstrana': [
+    { year: 2024, category_name: 'Veterani' },
+    { year: 2021, category_name: 'Veterani' },
+    { year: 2018, category_name: 'Veterani' },
+  ],
+  'bili 9 priska med': [
+    { year: 2024, category_name: 'Seniori' },
+  ],
+  'sv. josip dugi rat': [
+    { year: 2010, category_name: 'Seniori' },
+  ],
+};
+
+exports.getTeamChampionships = async (teamId) => {
+  const hofRes = await pool.query(`
+    SELECT hof.year, c.name AS category_name
+    FROM hall_of_fame hof
+    JOIN categories c ON c.category_id = hof.category_id
+    WHERE hof.team_id = $1
+    ORDER BY hof.year DESC
+  `, [teamId]);
+
+  const namesRes = await pool.query(`
+    SELECT DISTINCT LOWER(TRIM(COALESCE(ts.team_name, t.team_name))) AS normalized_name
+    FROM teams t
+    LEFT JOIN team_seasons ts ON t.team_id = ts.team_id
+    WHERE t.team_id = $1
+  `, [teamId]);
+
+  const legacyChampionships = [];
+  for (const row of namesRes.rows) {
+    const entries = LEGACY_CHAMPIONSHIPS[row.normalized_name];
+    if (entries) legacyChampionships.push(...entries);
+  }
+
+  const dbChampionships = hofRes.rows;
+  const dbKeys = new Set(dbChampionships.map(c => `${c.year}:${c.category_name}`));
+  const filtered = legacyChampionships.filter(c => !dbKeys.has(`${c.year}:${c.category_name}`));
+
+  return [...dbChampionships, ...filtered].sort((a, b) => b.year - a.year);
+};
+
+exports.searchTeamsGlobal = async (query) => {
+  const result = await pool.query(`
+    SELECT
+      t.team_id,
+      t.team_name AS base_name,
+      array_agg(DISTINCT COALESCE(ts.team_name, t.team_name)
+        ORDER BY COALESCE(ts.team_name, t.team_name)) AS all_names,
+      array_agg(DISTINCT ts.year ORDER BY ts.year DESC)
+        FILTER (WHERE ts.year IS NOT NULL) AS years,
+      (SELECT COALESCE(ts2.team_name, t.team_name)
+       FROM team_seasons ts2
+       WHERE ts2.team_id = t.team_id
+       ORDER BY ts2.year DESC LIMIT 1) AS latest_name,
+      (SELECT COALESCE(ts2.team_photo, t.team_photo)
+       FROM team_seasons ts2
+       WHERE ts2.team_id = t.team_id
+       ORDER BY ts2.year DESC LIMIT 1) AS latest_photo
+    FROM teams t
+    LEFT JOIN team_seasons ts ON t.team_id = ts.team_id
+    WHERE (
+      t.team_name ILIKE $1
+      OR EXISTS (
+        SELECT 1 FROM team_seasons ts_m
+        WHERE ts_m.team_id = t.team_id AND ts_m.team_name ILIKE $1
+      )
+    )
+    GROUP BY t.team_id, t.team_name
+    ORDER BY t.team_name
+    LIMIT 30
+  `, [`%${query}%`]);
   return result.rows;
 };

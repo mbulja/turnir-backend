@@ -72,6 +72,14 @@ router.post('/bracket-slots/sync', authenticateAdmin, adminController.syncBracke
 router.post('/bracket-slots/assign-team', authenticateAdmin, adminController.assignTeamToSlot);
 router.post('/bracket-slots/toggle-bye', authenticateAdmin, adminController.toggleByeCell);
 router.post('/bracket-slots/slot-walkover', authenticateAdmin, adminController.slotWalkover);
+router.get('/scorer-tiebreaks', authenticateAdmin, adminController.getTopScorersByCategory);
+router.put('/scorer-tiebreaks', authenticateAdmin, adminController.updateScorerTiebreaks);
+router.get('/awards', authenticateAdmin, adminController.getAwards);
+router.put('/awards', authenticateAdmin, adminController.setAward);
+router.get('/players-by-category', authenticateAdmin, adminController.getPlayersByCategory);
+router.get('/hall-of-fame', authenticateAdmin, adminController.getHallOfFameAdmin);
+router.put('/hall-of-fame', authenticateAdmin, adminController.upsertHallOfFame);
+router.delete('/hall-of-fame/:year/:category_id', authenticateAdmin, adminController.deleteHallOfFame);
 
 module.exports = router;
 
