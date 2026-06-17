@@ -173,3 +173,20 @@ exports.deleteNews = async (newsId) => {
   }
 };
 
+// Update news
+exports.updateNews = async (newsId, { title, content, description, author, image }) => {
+  try {
+    const query = `
+      UPDATE news
+      SET title = $1, content = $2, description = $3, author = $4, image = COALESCE($5, image)
+      WHERE id = $6
+      RETURNING *
+    `;
+    const result = await pool.query(query, [title, content, description || '', author, image || null, newsId]);
+    return result.rows[0] || null;
+  } catch (err) {
+    console.error('Error updating news:', err);
+    throw err;
+  }
+};
+

@@ -953,6 +953,23 @@ exports.addNews = async (req, res) => {
 };
 
 
+// Update news
+exports.updateNews = async (req, res) => {
+  const newsId = req.params.id;
+  const { title, content, description, author, image } = req.body;
+  if (!title || !content || !author) {
+    return res.status(400).json({ error: 'Naslov, sadržaj i autor su obavezni.' });
+  }
+  try {
+    const updated = await News.updateNews(newsId, { title, content, description, author, image });
+    if (!updated) return res.status(404).json({ error: 'Vijest nije pronađena.' });
+    res.json({ message: 'Vijest ažurirana.', news: updated });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška pri ažuriranju vijesti.' });
+  }
+};
+
 // Delete news
 exports.deleteNews = async (req, res) => {
   const newsId = req.params.id;

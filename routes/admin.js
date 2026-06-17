@@ -44,6 +44,7 @@ router.put('/teams/:id', authenticateAdmin, adminController.updateTeam);
 router.delete('/teams/:id', authenticateAdmin, adminController.deleteTeam);
 router.get('/news', authenticateAdmin, adminController.getNews);
 router.post('/news', authenticateAdmin, adminController.addNews);
+router.put('/news/:id', authenticateAdmin, adminController.updateNews);
 router.delete('/news/:id', authenticateAdmin, adminController.deleteNews);
 router.post('/upload-image', authenticateAdmin, adminController.uploadMiddleware, adminController.uploadImage);
 router.get('/bracket/:categoryId',authenticateAdmin, adminController.getBracket);
