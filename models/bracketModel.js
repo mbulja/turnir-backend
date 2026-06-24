@@ -126,9 +126,14 @@ async function computeNextSlotTarget(client, tournamentYear, categoryId, roundNu
   const nextCount = parseInt(countsRes.rows.find(r => r.round_number === roundNumber + 1)?.cell_count ?? 0);
 
   if (nextCount > currentCount) {
+    // A prelim slot links to a SPECIFIC slot of the target cell — could be
+    // either side (two different prelim winners can be linked to meet each
+    // other in the same round-1 cell, one to slot A and one to slot B), so
+    // the lower-slot_id is NOT always the link source's slot — find which
+    // slot in this cell actually carries a links_to_slot_id value.
     const linkRes = await client.query(
       `SELECT links_to_slot_id FROM bracket_slots
-       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4
+       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4 AND links_to_slot_id IS NOT NULL
        ORDER BY slot_id LIMIT 1`,
       [tournamentYear, categoryId, roundNumber, position]
     );
@@ -140,7 +145,21 @@ async function computeNextSlotTarget(client, tournamentYear, categoryId, roundNu
       [targetSlotId]
     );
     if (!targetRes.rows.length) return null;
-    return { nextRound: targetRes.rows[0].round_number, nextPosition: targetRes.rows[0].position, targetIndex: 0 };
+    const { round_number: nextRound, position: nextPosition } = targetRes.rows[0];
+
+    // Resolve targetIndex by finding targetSlotId's actual rank (0 = lower
+    // slot_id, 1 = higher) among the pair at (nextRound, nextPosition) —
+    // instead of assuming it's always the lower one.
+    const pairRes = await client.query(
+      `SELECT slot_id FROM bracket_slots
+       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4
+       ORDER BY slot_id`,
+      [tournamentYear, categoryId, nextRound, nextPosition]
+    );
+    const targetIndex = pairRes.rows.findIndex(r => r.slot_id === targetSlotId);
+    if (targetIndex === -1) return null;
+
+    return { nextRound, nextPosition, targetIndex };
   }
 
   return {
