@@ -107,9 +107,12 @@ async function autoCreateMatchForSlots(client, tournamentYear, categoryId, targe
  * Computes where a slot's result should advance to in the next round.
  * Standard halving (2 cells -> 1) unless the next round has MORE cells than
  * the current round — that only happens on the preliminary round -> main
- * bracket transition (e.g. 14 prelim cells -> 16 round-1 cells), where the
- * mapping is 1:1 and the winner always seeds slot A (lower slot_id), leaving
- * slot B free for the team that waits for the preliminary winner.
+ * bracket transition (e.g. 14 prelim cells -> 16 round-1 cells). There the
+ * mapping is NOT positional: the admin explicitly links each prelim cell to
+ * a specific main-bracket cell (see linkPrelimCell), since which main cells
+ * get a prelim winner vs. a direct entry is a seeding choice, not a fixed
+ * rule. Returns null when the current slot's round is an expansion source
+ * but has no link configured yet — the caller should skip advancement.
  */
 async function computeNextSlotTarget(client, tournamentYear, categoryId, roundNumber, position) {
   const countsRes = await client.query(
@@ -123,7 +126,21 @@ async function computeNextSlotTarget(client, tournamentYear, categoryId, roundNu
   const nextCount = parseInt(countsRes.rows.find(r => r.round_number === roundNumber + 1)?.cell_count ?? 0);
 
   if (nextCount > currentCount) {
-    return { nextRound: roundNumber + 1, nextPosition: position, targetIndex: 0 };
+    const linkRes = await client.query(
+      `SELECT links_to_slot_id FROM bracket_slots
+       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4
+       ORDER BY slot_id LIMIT 1`,
+      [tournamentYear, categoryId, roundNumber, position]
+    );
+    const targetSlotId = linkRes.rows[0]?.links_to_slot_id;
+    if (!targetSlotId) return null;
+
+    const targetRes = await client.query(
+      `SELECT round_number, position FROM bracket_slots WHERE slot_id=$1`,
+      [targetSlotId]
+    );
+    if (!targetRes.rows.length) return null;
+    return { nextRound: targetRes.rows[0].round_number, nextPosition: targetRes.rows[0].position, targetIndex: 0 };
   }
 
   return {
@@ -132,6 +149,103 @@ async function computeNextSlotTarget(client, tournamentYear, categoryId, roundNu
     targetIndex: (position % 2 === 1) ? 0 : 1,
   };
 }
+
+/**
+ * Links a preliminary-round cell's winner to a specific main-bracket cell,
+ * chosen by the admin (not implied by position). targetSlotId must be the
+ * slot A (lower slot_id) of an empty cell in the round right after the
+ * prelim round. Each main-bracket cell can be the target of at most one link.
+ */
+exports.linkPrelimCell = async (prelimSlotId, targetSlotId) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const prelimRes = await client.query(
+      `SELECT slot_id, round_number, position, tournament_year, category_id, status
+       FROM bracket_slots WHERE slot_id=$1`,
+      [prelimSlotId]
+    );
+    if (!prelimRes.rows.length) throw new Error('Pretkolo ćelija nije pronađena.');
+    const prelim = prelimRes.rows[0];
+    if (prelim.status === 'done') throw new Error('Pretkolo je već odigrano i pobjednik je napredovao — veza se ne može mijenjati.');
+
+    const targetRes = await client.query(
+      `SELECT slot_id, round_number, position, tournament_year, category_id, team_id, match_id
+       FROM bracket_slots WHERE slot_id=$1`,
+      [targetSlotId]
+    );
+    if (!targetRes.rows.length) throw new Error('Ciljana ćelija nije pronađena.');
+    const target = targetRes.rows[0];
+
+    if (target.tournament_year !== prelim.tournament_year || target.category_id !== prelim.category_id) {
+      throw new Error('Pretkolo i ciljana ćelija moraju biti u istoj sezoni i kategoriji.');
+    }
+    if (target.round_number !== prelim.round_number + 1) {
+      throw new Error('Ciljana ćelija mora biti u rundi odmah nakon pretkola.');
+    }
+    if (target.team_id || target.match_id) {
+      throw new Error('Ciljana ćelija već ima dodijeljenu ekipu ili utakmicu.');
+    }
+
+    const existingLink = await client.query(
+      `SELECT slot_id FROM bracket_slots WHERE links_to_slot_id=$1 AND slot_id!=$2`,
+      [targetSlotId, prelimSlotId]
+    );
+    if (existingLink.rows.length) throw new Error('Ta ćelija je već povezana s drugim pretkolom.');
+
+    await client.query(
+      `UPDATE bracket_slots SET links_to_slot_id=$1 WHERE slot_id=$2`,
+      [targetSlotId, prelimSlotId]
+    );
+
+    await client.query('COMMIT');
+    return { success: true, prelim_slot_id: prelimSlotId, target_slot_id: targetSlotId };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * Removes a prelim cell's link to a main-bracket cell. Blocked once the
+ * target has already received a team (link has been "used").
+ */
+exports.unlinkPrelimCell = async (prelimSlotId) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const prelimRes = await client.query(
+      `SELECT slot_id, status, links_to_slot_id FROM bracket_slots WHERE slot_id=$1`,
+      [prelimSlotId]
+    );
+    if (!prelimRes.rows.length) throw new Error('Pretkolo ćelija nije pronađena.');
+    const prelim = prelimRes.rows[0];
+    if (prelim.status === 'done') throw new Error('Pretkolo je već odigrano i pobjednik je napredovao — veza se ne može ukloniti.');
+    if (!prelim.links_to_slot_id) throw new Error('Ćelija nije povezana.');
+
+    const targetRes = await client.query(
+      `SELECT team_id, match_id FROM bracket_slots WHERE slot_id=$1`,
+      [prelim.links_to_slot_id]
+    );
+    if (targetRes.rows[0]?.team_id || targetRes.rows[0]?.match_id) {
+      throw new Error('Ciljana ćelija već ima ekipu ili utakmicu — veza se ne može ukloniti.');
+    }
+
+    await client.query(`UPDATE bracket_slots SET links_to_slot_id=NULL WHERE slot_id=$1`, [prelimSlotId]);
+
+    await client.query('COMMIT');
+    return { success: true };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
 
 /**
  * Creates the bracket structure for a given tournament year and category.
@@ -460,7 +574,7 @@ exports.getBracketMatches = async (tournamentYear, categoryId) => {
   const result = await pool.query(
     `SELECT
        bs.slot_id, bs.round_number, bs.position, bs.team_id,
-       bs.match_id, bs.status AS slot_status,
+       bs.match_id, bs.status AS slot_status, bs.links_to_slot_id,
        t.team_name,
        m.status AS match_status, m.current_minute,
        m.match_date, m.match_time,
@@ -592,9 +706,13 @@ exports.advanceWinner = async (matchId) => {
 
     await client.query(`UPDATE bracket_slots SET status='done' WHERE match_id=$1`, [matchId]);
 
-    const { nextRound, nextPosition, targetIndex } = await computeNextSlotTarget(
-      client, tournament_year, category_id, round_number, position
-    );
+    const target = await computeNextSlotTarget(client, tournament_year, category_id, round_number, position);
+    if (!target) {
+      await client.query('COMMIT');
+      console.log(`advanceWinner: match ${matchId} winner determined but prelim cell isn't linked to a main-bracket cell yet`);
+      return { team_id: winnerTeamId, round_number, position };
+    }
+    const { nextRound, nextPosition, targetIndex } = target;
 
     const nextSlotsRes = await client.query(
       `SELECT slot_id, team_id, match_id FROM bracket_slots
@@ -757,42 +875,44 @@ exports.forceReadvanceWinner = async (matchId) => {
     }
 
     const { tournament_year, category_id, round_number, position } = slotsRes.rows[0];
-    const { nextRound, nextPosition, targetIndex } = await computeNextSlotTarget(
-      client, tournament_year, category_id, round_number, position
-    );
+    const target = await computeNextSlotTarget(client, tournament_year, category_id, round_number, position);
 
-    // Find the next round slot that received the (possibly wrong) previous winner
-    const nextSlotsRes = await client.query(
-      `SELECT slot_id, team_id, match_id FROM bracket_slots
-       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4
-       ORDER BY slot_id`,
-      [tournament_year, category_id, nextRound, nextPosition]
-    );
+    if (target) {
+      const { nextRound, nextPosition, targetIndex } = target;
 
-    if (nextSlotsRes.rows.length) {
-      const targetSlot = nextSlotsRes.rows[targetIndex];
-      if (targetSlot) {
-        // If an auto-created match exists in that slot (placeholder date 1970), delete it
-        if (targetSlot.match_id) {
-          const dateRes = await client.query(
-            `SELECT match_date FROM matches WHERE match_id=$1`,
-            [targetSlot.match_id]
-          );
-          const yr = dateRes.rows[0]?.match_date ? new Date(dateRes.rows[0].match_date).getFullYear() : null;
-          if (yr === 1970) {
-            await client.query(`DELETE FROM match_teams WHERE match_id=$1`, [targetSlot.match_id]);
-            await client.query(`DELETE FROM matches WHERE match_id=$1`, [targetSlot.match_id]);
-            await client.query(
-              `UPDATE bracket_slots SET match_id=NULL, status='pending' WHERE match_id=$1`,
+      // Find the next round slot that received the (possibly wrong) previous winner
+      const nextSlotsRes = await client.query(
+        `SELECT slot_id, team_id, match_id FROM bracket_slots
+         WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4
+         ORDER BY slot_id`,
+        [tournament_year, category_id, nextRound, nextPosition]
+      );
+
+      if (nextSlotsRes.rows.length) {
+        const targetSlot = nextSlotsRes.rows[targetIndex];
+        if (targetSlot) {
+          // If an auto-created match exists in that slot (placeholder date 1970), delete it
+          if (targetSlot.match_id) {
+            const dateRes = await client.query(
+              `SELECT match_date FROM matches WHERE match_id=$1`,
               [targetSlot.match_id]
             );
+            const yr = dateRes.rows[0]?.match_date ? new Date(dateRes.rows[0].match_date).getFullYear() : null;
+            if (yr === 1970) {
+              await client.query(`DELETE FROM match_teams WHERE match_id=$1`, [targetSlot.match_id]);
+              await client.query(`DELETE FROM matches WHERE match_id=$1`, [targetSlot.match_id]);
+              await client.query(
+                `UPDATE bracket_slots SET match_id=NULL, status='pending' WHERE match_id=$1`,
+                [targetSlot.match_id]
+              );
+            }
           }
+          // Reset the target slot to TBD so advanceWinner can fill it correctly
+          await client.query(
+            `UPDATE bracket_slots SET team_id=NULL, status='pending' WHERE slot_id=$1`,
+            [targetSlot.slot_id]
+          );
         }
-        // Reset the target slot to TBD so advanceWinner can fill it correctly
-        await client.query(
-          `UPDATE bracket_slots SET team_id=NULL, status='pending' WHERE slot_id=$1`,
-          [targetSlot.slot_id]
-        );
       }
     }
 

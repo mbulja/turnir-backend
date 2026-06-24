@@ -1605,6 +1605,35 @@ exports.slotWalkover = async (req, res) => {
   }
 };
 
+// Link a preliminary-round cell's winner to a chosen main-bracket cell
+exports.linkPrelimCell = async (req, res) => {
+  const { prelim_slot_id, target_slot_id } = req.body;
+  if (!prelim_slot_id || !target_slot_id) {
+    return res.status(400).json({ error: 'prelim_slot_id i target_slot_id su obavezni.' });
+  }
+  try {
+    const result = await Bracket.linkPrelimCell(prelim_slot_id, target_slot_id);
+    res.json({ message: 'Pretkolo povezano s ćelijom prvog kola.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
+exports.unlinkPrelimCell = async (req, res) => {
+  const { prelim_slot_id } = req.body;
+  if (!prelim_slot_id) {
+    return res.status(400).json({ error: 'prelim_slot_id je obavezan.' });
+  }
+  try {
+    const result = await Bracket.unlinkPrelimCell(prelim_slot_id);
+    res.json({ message: 'Veza uklonjena.', ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
 exports.getAwards = async (req, res) => {
   const { category_id, year } = req.query;
   if (!year) return res.status(400).json({ error: 'year is required' });

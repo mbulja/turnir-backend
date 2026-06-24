@@ -73,6 +73,8 @@ router.post('/bracket-slots/sync', authenticateAdmin, adminController.syncBracke
 router.post('/bracket-slots/assign-team', authenticateAdmin, adminController.assignTeamToSlot);
 router.post('/bracket-slots/toggle-bye', authenticateAdmin, adminController.toggleByeCell);
 router.post('/bracket-slots/slot-walkover', authenticateAdmin, adminController.slotWalkover);
+router.post('/bracket-slots/link-prelim', authenticateAdmin, adminController.linkPrelimCell);
+router.post('/bracket-slots/unlink-prelim', authenticateAdmin, adminController.unlinkPrelimCell);
 router.get('/scorer-tiebreaks', authenticateAdmin, adminController.getTopScorersByCategory);
 router.put('/scorer-tiebreaks', authenticateAdmin, adminController.updateScorerTiebreaks);
 router.get('/awards', authenticateAdmin, adminController.getAwards);
