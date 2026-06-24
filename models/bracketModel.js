@@ -104,6 +104,36 @@ async function autoCreateMatchForSlots(client, tournamentYear, categoryId, targe
 }
 
 /**
+ * Computes where a slot's result should advance to in the next round.
+ * Standard halving (2 cells -> 1) unless the next round has MORE cells than
+ * the current round — that only happens on the preliminary round -> main
+ * bracket transition (e.g. 14 prelim cells -> 16 round-1 cells), where the
+ * mapping is 1:1 and the winner always seeds slot A (lower slot_id), leaving
+ * slot B free for the team that waits for the preliminary winner.
+ */
+async function computeNextSlotTarget(client, tournamentYear, categoryId, roundNumber, position) {
+  const countsRes = await client.query(
+    `SELECT round_number, COUNT(*)/2 AS cell_count
+     FROM bracket_slots
+     WHERE tournament_year=$1 AND category_id=$2 AND round_number IN ($3,$4)
+     GROUP BY round_number`,
+    [tournamentYear, categoryId, roundNumber, roundNumber + 1]
+  );
+  const currentCount = parseInt(countsRes.rows.find(r => r.round_number === roundNumber)?.cell_count ?? 0);
+  const nextCount = parseInt(countsRes.rows.find(r => r.round_number === roundNumber + 1)?.cell_count ?? 0);
+
+  if (nextCount > currentCount) {
+    return { nextRound: roundNumber + 1, nextPosition: position, targetIndex: 0 };
+  }
+
+  return {
+    nextRound: roundNumber + 1,
+    nextPosition: Math.ceil(position / 2),
+    targetIndex: (position % 2 === 1) ? 0 : 1,
+  };
+}
+
+/**
  * Creates the bracket structure for a given tournament year and category.
  *
  * BYES type (e.g. 31 teams → 32-bracket, 1 bye):
@@ -562,9 +592,9 @@ exports.advanceWinner = async (matchId) => {
 
     await client.query(`UPDATE bracket_slots SET status='done' WHERE match_id=$1`, [matchId]);
 
-    const nextRound    = round_number + 1;
-    const nextPosition = Math.ceil(position / 2);
-    const targetIndex  = (position % 2 === 1) ? 0 : 1;
+    const { nextRound, nextPosition, targetIndex } = await computeNextSlotTarget(
+      client, tournament_year, category_id, round_number, position
+    );
 
     const nextSlotsRes = await client.query(
       `SELECT slot_id, team_id, match_id FROM bracket_slots
@@ -727,9 +757,9 @@ exports.forceReadvanceWinner = async (matchId) => {
     }
 
     const { tournament_year, category_id, round_number, position } = slotsRes.rows[0];
-    const nextRound    = round_number + 1;
-    const nextPosition = Math.ceil(position / 2);
-    const targetIndex  = (position % 2 === 1) ? 0 : 1;
+    const { nextRound, nextPosition, targetIndex } = await computeNextSlotTarget(
+      client, tournament_year, category_id, round_number, position
+    );
 
     // Find the next round slot that received the (possibly wrong) previous winner
     const nextSlotsRes = await client.query(
