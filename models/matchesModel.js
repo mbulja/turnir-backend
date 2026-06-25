@@ -13,18 +13,19 @@ exports.getAllMatches = async () => {
 
 exports.getMatchById = async (matchId) => {
   const result = await pool.query(`
-    SELECT 
-      m.match_id, 
-      m.match_date, 
-      m.match_time, 
-      m.status, 
-      r.round_name, 
+    SELECT
+      m.match_id,
+      m.match_date,
+      m.match_time,
+      m.status,
+      r.round_name,
       m.year,
-      ARRAY_AGG(t.team_name) AS team_names
+      ARRAY_AGG(COALESCE(ts.team_name, t.team_name) ORDER BY mt.team_order) AS team_names
     FROM matches m
     JOIN rounds r ON m.round_id = r.round_id
     JOIN match_teams mt ON m.match_id = mt.match_id
     JOIN teams t ON mt.team_id = t.team_id
+    LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
     WHERE m.match_id = $1
     GROUP BY m.match_id, r.round_name
   `, [matchId]);
@@ -1238,9 +1239,9 @@ exports.getMatchFullDetails = async (matchId) => {
       c.name AS category_name,
       r.round_name,
       m.year,
-      t1.team_name as home_team_name,
+      COALESCE(ts1.team_name, t1.team_name) as home_team_name,
       t1.team_id as home_team_id,
-      t2.team_name as away_team_name,
+      COALESCE(ts2.team_name, t2.team_name) as away_team_name,
       t2.team_id as away_team_id,
       mt1.score AS home_score_db,
       mt2.score AS away_score_db
@@ -1251,6 +1252,8 @@ exports.getMatchFullDetails = async (matchId) => {
     JOIN match_teams mt2 ON m.match_id = mt2.match_id AND mt2.team_order = 1
     JOIN teams t1 ON mt1.team_id = t1.team_id
     JOIN teams t2 ON mt2.team_id = t2.team_id
+    LEFT JOIN team_seasons ts1 ON ts1.team_id = t1.team_id AND ts1.year = m.year
+    LEFT JOIN team_seasons ts2 ON ts2.team_id = t2.team_id AND ts2.year = m.year
     WHERE m.match_id = $1
     LIMIT 1
   `, [matchId]);

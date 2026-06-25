@@ -594,7 +594,7 @@ exports.getBracketMatches = async (tournamentYear, categoryId) => {
     `SELECT
        bs.slot_id, bs.round_number, bs.position, bs.team_id,
        bs.match_id, bs.status AS slot_status, bs.links_to_slot_id,
-       t.team_name,
+       COALESCE(ts.team_name, t.team_name) AS team_name,
        m.status AS match_status, m.current_minute,
        m.match_date, m.match_time,
        mt_self.score AS slot_score,
@@ -602,6 +602,7 @@ exports.getBracketMatches = async (tournamentYear, categoryId) => {
        CASE WHEN mt_self.team_order = 0 THEN m.penalty_home ELSE m.penalty_away END AS slot_penalty
      FROM bracket_slots bs
      LEFT JOIN teams   t      ON bs.team_id  = t.team_id
+     LEFT JOIN team_seasons ts ON ts.team_id = bs.team_id AND ts.year = bs.tournament_year
      LEFT JOIN matches m      ON bs.match_id = m.match_id
      LEFT JOIN match_teams mt_self ON m.match_id = mt_self.match_id AND mt_self.team_id = bs.team_id
      WHERE bs.tournament_year=$1 AND bs.category_id=$2
