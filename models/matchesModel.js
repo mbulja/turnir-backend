@@ -179,11 +179,15 @@ exports.getAllMatchesWithTeams = async (year = null) => {
       m.referee,
       m.referee_2,
       r.round_name,
-      ARRAY_AGG(t.team_name ORDER BY mt.team_order) AS teams
+      ARRAY_AGG(t.team_name ORDER BY mt.team_order) AS teams,
+      ARRAY_AGG(mt.team_id ORDER BY mt.team_order) AS team_ids,
+      ARRAY_AGG(ts.team_leader_name ORDER BY mt.team_order) AS leader_names,
+      ARRAY_AGG(mt.leader_included ORDER BY mt.team_order) AS leader_included
     FROM matches m
     JOIN rounds r ON m.round_id = r.round_id
     JOIN match_teams mt ON m.match_id = mt.match_id
     JOIN teams t ON mt.team_id = t.team_id
+    LEFT JOIN team_seasons ts ON ts.team_id = mt.team_id AND ts.year = m.year
     ${yearFilter}
     GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, m.round_id, m.duration, m.category_id, m.referee, m.referee_2, r.round_name
     ORDER BY m.match_date DESC, m.match_time DESC
@@ -825,7 +829,7 @@ exports.updateMatchScores = async (matchId) => {
 };
 */
 
-exports.updateMatch = async (matchId, { match_date, match_time, round_id, duration, category_id, referee, referee_2 }) => {
+exports.updateMatch = async (matchId, { match_date, match_time, round_id, duration, category_id, referee, referee_2, leaders }) => {
   const result = await pool.query(
     `UPDATE matches
      SET match_date    = COALESCE($2, match_date),
@@ -839,6 +843,18 @@ exports.updateMatch = async (matchId, { match_date, match_time, round_id, durati
      RETURNING *`,
     [matchId, match_date || null, match_time || null, round_id || null, duration || null, category_id || null, referee || null, referee_2 || null]
   );
+
+  // leaders = [{ team_id, included }] — whether that team's voditelj was present for this match
+  if (Array.isArray(leaders)) {
+    for (const { team_id, included } of leaders) {
+      if (team_id == null || included == null) continue;
+      await pool.query(
+        `UPDATE match_teams SET leader_included = $1 WHERE match_id = $2 AND team_id = $3`,
+        [included, matchId, team_id]
+      );
+    }
+  }
+
   return result.rows[0];
 };
 
@@ -1242,9 +1258,11 @@ exports.getMatchFullDetails = async (matchId) => {
       COALESCE(ts1.team_name, t1.team_name) as home_team_name,
       t1.team_id as home_team_id,
       ts1.team_leader_name as home_team_leader,
+      mt1.leader_included as home_leader_included,
       COALESCE(ts2.team_name, t2.team_name) as away_team_name,
       t2.team_id as away_team_id,
       ts2.team_leader_name as away_team_leader,
+      mt2.leader_included as away_leader_included,
       mt1.score AS home_score_db,
       mt2.score AS away_score_db
     FROM matches m
@@ -1370,10 +1388,10 @@ exports.getMatchFullDetails = async (matchId) => {
     year: match.year,
     home_team_name: match.home_team_name,
     home_team_id: match.home_team_id,
-    home_team_leader: match.home_team_leader,
+    home_team_leader: match.home_leader_included !== false ? match.home_team_leader : null,
     away_team_name: match.away_team_name,
     away_team_id: match.away_team_id,
-    away_team_leader: match.away_team_leader,
+    away_team_leader: match.away_leader_included !== false ? match.away_team_leader : null,
     referee: match.referee,
     referee_2: match.referee_2,
     home_score: homeScore,

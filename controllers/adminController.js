@@ -160,9 +160,9 @@ exports.addPlayer = async (req, res) => {
 
 exports.updateMatch = async (req, res) => {
   const matchId = req.params.id;
-  const { match_date, match_time, round_id, duration, category_id, referee, referee_2 } = req.body;
+  const { match_date, match_time, round_id, duration, category_id, referee, referee_2, leaders } = req.body;
   try {
-    const updated = await Matches.updateMatch(matchId, { match_date, match_time, round_id, duration, category_id, referee, referee_2 });
+    const updated = await Matches.updateMatch(matchId, { match_date, match_time, round_id, duration, category_id, referee, referee_2, leaders });
     if (!updated) return res.status(404).json({ error: 'Utakmica nije pronađena.' });
     res.json({ message: 'Utakmica ažurirana.', match: updated });
   } catch (err) {
