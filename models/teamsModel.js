@@ -7,6 +7,7 @@ exports.getTeamById = async (teamId, year = null) => {
               COALESCE(ts.team_name,  t.team_name)  AS team_name,
               COALESCE(ts.team_photo, t.team_photo) AS team_photo,
               COALESCE(ts.category_id, t.category_id) AS category_id,
+              ts.team_leader_name,
               c.name AS category_name
        FROM teams t
        LEFT JOIN team_seasons ts ON t.team_id = ts.team_id AND ts.year = $2
@@ -33,6 +34,7 @@ exports.getTeamsByCategory = async (categoryId, year = null) => {
       `SELECT t.team_id,
               COALESCE(ts.team_name,  t.team_name)  AS team_name,
               COALESCE(ts.team_photo, t.team_photo) AS team_photo,
+              ts.team_leader_name,
               ts.category_id, ts.year
        FROM teams t
        JOIN team_seasons ts ON t.team_id = ts.team_id
@@ -49,7 +51,7 @@ exports.getTeamsByCategory = async (categoryId, year = null) => {
   return result.rows;
 };
 
-exports.insertTeam = async (team_name, category_id, year, team_photo) => {
+exports.insertTeam = async (team_name, category_id, year, team_photo, team_leader_name) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -62,10 +64,10 @@ exports.insertTeam = async (team_name, category_id, year, team_photo) => {
     const team = teamResult.rows[0];
     if (year && category_id) {
       await client.query(
-        `INSERT INTO team_seasons (team_id, year, category_id, team_photo)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO team_seasons (team_id, year, category_id, team_photo, team_leader_name)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (team_id, year) DO NOTHING`,
-        [team.team_id, year, category_id, team_photo || null]
+        [team.team_id, year, category_id, team_photo || null, team_leader_name || null]
       );
     }
     await client.query('COMMIT');
@@ -178,20 +180,21 @@ exports.getTeamStatistics = async (teamId, year = null) => {
 };
 
 
-exports.updateTeam = async (teamId, teamName, categoryId, year, teamPhoto) => {
+exports.updateTeam = async (teamId, teamName, categoryId, year, teamPhoto, teamLeaderName) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     let teamRow;
     if (year) {
-      // Season-specific: write name, category and photo to team_seasons for this year only
+      // Season-specific: write name, category, photo and leader to team_seasons for this year only
       await client.query(
         `UPDATE team_seasons
          SET team_name  = $1,
              category_id = $2,
-             team_photo  = CASE WHEN $3::text IS NOT NULL THEN $3::text ELSE team_photo END
+             team_photo  = CASE WHEN $3::text IS NOT NULL THEN $3::text ELSE team_photo END,
+             team_leader_name = $6
          WHERE team_id = $4 AND year = $5`,
-        [teamName, categoryId, teamPhoto || null, teamId, year]
+        [teamName, categoryId, teamPhoto || null, teamId, year, teamLeaderName || null]
       );
       const r = await client.query('SELECT * FROM teams WHERE team_id = $1', [teamId]);
       teamRow = r.rows[0];

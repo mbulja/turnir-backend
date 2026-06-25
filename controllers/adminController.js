@@ -486,14 +486,14 @@ exports.deleteCard = async (req, res) => {
 const Teams = require('../models/teamsModel');
 
 exports.addTeam = async (req, res) => {
-  const { team_name, category_id, year, team_photo } = req.body;
+  const { team_name, category_id, year, team_photo, team_leader_name } = req.body;
 
   if (!team_name || !category_id || !year) {
     return res.status(400).json({ error: 'Obavezna polja nisu unesena.' });
   }
 
   try {
-    const newTeam = await Teams.insertTeam(team_name, category_id, year, team_photo);
+    const newTeam = await Teams.insertTeam(team_name, category_id, year, team_photo, team_leader_name);
     res.status(201).json({ message: 'Tim uspješno dodan.', team: newTeam });
   } catch (err) {
     console.error(err);
@@ -807,14 +807,14 @@ exports.deleteSponsor = async (req, res) => {
 
 exports.updateTeam = async (req, res) => {
   const teamId = req.params.id;
-  const { team_name, category_id, year, team_photo } = req.body;
+  const { team_name, category_id, year, team_photo, team_leader_name } = req.body;
 
   if (!team_name || !category_id || !year) {
     return res.status(400).json({ error: 'Obavezna polja nisu unesena.' });
   }
 
   try {
-    const updatedTeam = await Teams.updateTeam(teamId, team_name, category_id, year, team_photo);
+    const updatedTeam = await Teams.updateTeam(teamId, team_name, category_id, year, team_photo, team_leader_name);
     if (!updatedTeam) {
       return res.status(404).json({ error: 'Tim nije pronađen.' });
     }

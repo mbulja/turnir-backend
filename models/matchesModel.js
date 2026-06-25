@@ -1241,8 +1241,10 @@ exports.getMatchFullDetails = async (matchId) => {
       m.year,
       COALESCE(ts1.team_name, t1.team_name) as home_team_name,
       t1.team_id as home_team_id,
+      ts1.team_leader_name as home_team_leader,
       COALESCE(ts2.team_name, t2.team_name) as away_team_name,
       t2.team_id as away_team_id,
+      ts2.team_leader_name as away_team_leader,
       mt1.score AS home_score_db,
       mt2.score AS away_score_db
     FROM matches m
@@ -1368,8 +1370,10 @@ exports.getMatchFullDetails = async (matchId) => {
     year: match.year,
     home_team_name: match.home_team_name,
     home_team_id: match.home_team_id,
+    home_team_leader: match.home_team_leader,
     away_team_name: match.away_team_name,
     away_team_id: match.away_team_id,
+    away_team_leader: match.away_team_leader,
     referee: match.referee,
     referee_2: match.referee_2,
     home_score: homeScore,
