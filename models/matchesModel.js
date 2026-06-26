@@ -43,11 +43,12 @@ exports.getMatchesByTournament = async (year, categoryId = null) => {
         m.status,
         m.year,
         r.round_name,
-        ARRAY_AGG(t.team_name) AS teams
+        ARRAY_AGG(COALESCE(ts.team_name, t.team_name)) AS teams
       FROM matches m
       JOIN rounds r ON m.round_id = r.round_id
       JOIN match_teams mt ON m.match_id = mt.match_id
       JOIN teams t ON mt.team_id = t.team_id
+      LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
     `;
 
     let params;
@@ -179,7 +180,7 @@ exports.getAllMatchesWithTeams = async (year = null) => {
       m.referee,
       m.referee_2,
       r.round_name,
-      ARRAY_AGG(t.team_name ORDER BY mt.team_order) AS teams,
+      ARRAY_AGG(COALESCE(ts.team_name, t.team_name) ORDER BY mt.team_order) AS teams,
       ARRAY_AGG(mt.team_id ORDER BY mt.team_order) AS team_ids,
       ARRAY_AGG(ts.team_leader_name ORDER BY mt.team_order) AS leader_names,
       ARRAY_AGG(mt.leader_included ORDER BY mt.team_order) AS leader_included
@@ -378,7 +379,7 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
         m.penalty_away,
         r.round_name,
         c.name AS category_name,
-        ARRAY_AGG(t.team_name ORDER BY mt.team_order) as teams,
+        ARRAY_AGG(COALESCE(ts.team_name, t.team_name) ORDER BY mt.team_order) as teams,
         ARRAY_AGG(mt.team_id ORDER BY mt.team_order) as team_ids,
         ARRAY_AGG(COALESCE(mt.score, 0) ORDER BY mt.team_order) as scores,
         (
@@ -408,6 +409,7 @@ exports.getMatchesByDateAndStatus = async (date, status) => {
       LEFT JOIN categories c ON m.category_id = c.category_id
       LEFT JOIN match_teams mt ON m.match_id = mt.match_id
       LEFT JOIN teams t ON mt.team_id = t.team_id
+      LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
     `;
 
     const params = [];
@@ -624,11 +626,12 @@ exports.getNextMatchForTeam = async (teamId, year = null) => {
       m.match_date,
       m.match_time,
       r.round_name,
-      ARRAY_AGG(t.team_name ORDER BY t.team_id) AS teams
+      ARRAY_AGG(COALESCE(ts.team_name, t.team_name) ORDER BY t.team_id) AS teams
     FROM matches m
     JOIN match_teams mt_me ON m.match_id = mt_me.match_id AND mt_me.team_id = $1
     JOIN match_teams mt_all ON m.match_id = mt_all.match_id
     JOIN teams t ON mt_all.team_id = t.team_id
+    LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
     JOIN rounds r ON m.round_id = r.round_id
     WHERE m.status IN ('zakazana', 'uživo') ${yearFilter}
     GROUP BY m.match_id, m.match_date, m.match_time, r.round_name
@@ -992,12 +995,13 @@ exports.getMatchesByCategoryGroupedByRounds = async (categoryId, year = null) =>
         r.round_name,
         c.name as category_name,
         c.category_id,
-        STRING_AGG(t.team_name, ',' ORDER BY mt.team_order) AS teams,
+        STRING_AGG(COALESCE(ts.team_name, t.team_name), ',' ORDER BY mt.team_order) AS teams,
         STRING_AGG(COALESCE(mt.score, 0)::text, ',' ORDER BY mt.team_order) AS scores
       FROM matches m
       JOIN rounds r ON m.round_id = r.round_id
       JOIN match_teams mt ON m.match_id = mt.match_id
       JOIN teams t ON mt.team_id = t.team_id
+      LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
       JOIN categories c ON t.category_id = c.category_id
       WHERE c.category_id = $1 ${yearFilter}
       GROUP BY m.match_id, m.match_date, m.match_time, m.status, m.year, m.current_minute, m.penalty_home, m.penalty_away, r.round_name, c.name, c.category_id

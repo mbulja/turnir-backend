@@ -637,11 +637,12 @@ exports.getBracketMatches = async (tournamentYear, categoryId) => {
 exports.getUnassignedMatches = async (tournamentYear, categoryId) => {
   const result = await pool.query(
     `SELECT m.match_id, m.match_date, m.match_time, m.status, r.round_name,
-            ARRAY_AGG(t.team_name ORDER BY mt.team_order) AS teams
+            ARRAY_AGG(COALESCE(ts.team_name, t.team_name) ORDER BY mt.team_order) AS teams
      FROM matches m
      LEFT JOIN rounds r       ON m.round_id = r.round_id
      LEFT JOIN match_teams mt ON m.match_id = mt.match_id
      LEFT JOIN teams t        ON mt.team_id  = t.team_id
+     LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
      WHERE m.year=$1 AND m.category_id=$2
        AND m.match_id NOT IN (
          SELECT DISTINCT match_id FROM bracket_slots
