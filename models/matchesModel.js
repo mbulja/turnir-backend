@@ -1376,12 +1376,14 @@ exports.getMatchFullDetails = async (matchId) => {
     ORDER BY pt.team_id, p.first_name
   `, [matchId]);
 
-  // Calculate scores accounting for own goals (own goal benefits the opposing team)
+  // Calculate scores accounting for own goals (own goal benefits the opposing team).
+  // Compared by team_id, not team_name -- a team's season-specific display name can
+  // differ from its base name, which would silently break a name-string comparison.
   const homeScoreFromGoals = goalsResult.rows.filter(g =>
-    g.is_own_goal ? g.team_name === match.away_team_name : g.team_name === match.home_team_name
+    g.is_own_goal ? g.team_id === match.away_team_id : g.team_id === match.home_team_id
   ).length;
   const awayScoreFromGoals = goalsResult.rows.filter(g =>
-    g.is_own_goal ? g.team_name === match.home_team_name : g.team_name === match.away_team_name
+    g.is_own_goal ? g.team_id === match.home_team_id : g.team_id === match.away_team_id
   ).length;
 
   // Walkover: no goals recorded but match_teams.score is non-zero (3:0 set by walkovertMatch)
