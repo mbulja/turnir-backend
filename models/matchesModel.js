@@ -202,14 +202,18 @@ exports.finalizeMatch = async (matchId) => {
   try {
     await client.query('BEGIN');
 
-    // 1. Dohvati sve golove i broji po team_id
+    // 1. Dohvati sve regularne golove i broji po team_id — filtrirano po godini
+    //    utakmice, da se izbjegne duplo brojanje za igrače koji su za istu ekipu
+    //    nastupali u više sezona (svaka sezona je zaseban redak u player_teams)
     const goalsRes = await client.query(
       `
       SELECT p_t.team_id, COUNT(*) AS goal_count
       FROM goals g
       JOIN players p ON g.player_id = p.player_id
-      JOIN player_teams p_t ON p.player_id = p_t.player_id
-      WHERE g.match_id = $1
+      JOIN matches m ON m.match_id = g.match_id
+      JOIN player_teams p_t ON p.player_id = p_t.player_id AND p_t.year = m.year
+      JOIN match_teams mt ON mt.match_id = g.match_id AND mt.team_id = p_t.team_id
+      WHERE g.match_id = $1 AND (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
       GROUP BY p_t.team_id
       `,
       [matchId]
@@ -231,6 +235,21 @@ exports.finalizeMatch = async (matchId) => {
 
     goalsRes.rows.forEach(row => {
       scores[row.team_id] = parseInt(row.goal_count);
+    });
+
+    // 3b. Autogolovi idu u korist protivničke ekipe
+    const ownGoalsRes = await client.query(
+      `SELECT team_id, COUNT(*) AS own_goal_count
+       FROM goals
+       WHERE match_id = $1 AND is_own_goal = TRUE
+       GROUP BY team_id`,
+      [matchId]
+    );
+    ownGoalsRes.rows.forEach(row => {
+      const opposingTeamId = matchTeams.find(id => id !== row.team_id);
+      if (opposingTeamId !== undefined) {
+        scores[opposingTeamId] = (scores[opposingTeamId] ?? 0) + parseInt(row.own_goal_count, 10);
+      }
     });
 
     // 4. Odredi pobjednika

@@ -5,7 +5,7 @@ exports.getTeamById = async (teamId, year = null) => {
     const result = await pool.query(
       `SELECT t.team_id,
               COALESCE(ts.team_name,  t.team_name)  AS team_name,
-              COALESCE(ts.team_photo, t.team_photo) AS team_photo,
+              ts.team_photo AS team_photo,
               COALESCE(ts.category_id, t.category_id) AS category_id,
               ts.team_leader_name,
               c.name AS category_name
@@ -29,11 +29,13 @@ exports.getTeamById = async (teamId, year = null) => {
 
 exports.getTeamsByCategory = async (categoryId, year = null) => {
   if (year) {
-    // Per-season name/photo override: ts.team_name and ts.team_photo take precedence
+    // Per-season name override falls back to the base name, but the photo does NOT —
+    // a re-enrolled team with no photo uploaded yet for this season should show no
+    // photo, not the (possibly years-old) photo from whenever the team was first created.
     const result = await pool.query(
       `SELECT t.team_id,
               COALESCE(ts.team_name,  t.team_name)  AS team_name,
-              COALESCE(ts.team_photo, t.team_photo) AS team_photo,
+              ts.team_photo AS team_photo,
               ts.team_leader_name,
               ts.category_id, ts.year
        FROM teams t
@@ -260,7 +262,7 @@ exports.getTeamSeasons = async (teamId) => {
   const result = await pool.query(
     `SELECT ts.year, ts.category_id, c.name AS category_name,
        COALESCE(ts.team_name, t.team_name) AS team_name,
-       COALESCE(ts.team_photo, t.team_photo) AS team_photo
+       ts.team_photo AS team_photo
      FROM team_seasons ts
      JOIN teams t ON t.team_id = ts.team_id
      LEFT JOIN categories c ON ts.category_id = c.category_id
@@ -334,7 +336,7 @@ exports.searchTeamsGlobal = async (query) => {
        FROM team_seasons ts2
        WHERE ts2.team_id = t.team_id
        ORDER BY ts2.year DESC LIMIT 1) AS latest_name,
-      (SELECT COALESCE(ts2.team_photo, t.team_photo)
+      (SELECT ts2.team_photo
        FROM team_seasons ts2
        WHERE ts2.team_id = t.team_id
        ORDER BY ts2.year DESC LIMIT 1) AS latest_photo
