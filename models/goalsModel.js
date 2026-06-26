@@ -81,7 +81,7 @@ exports.getTopScorersByCategory = async (categoryId, year = null) => {
                 p.player_id,
                 p.first_name,
                 p.last_name,
-                t.team_name,
+                COALESCE(ts.team_name, t.team_name) AS team_name,
                 pt.team_id,
                 COUNT(g.goal_id) AS goals
                 ${tiebreakSelect}
@@ -89,17 +89,20 @@ exports.getTopScorersByCategory = async (categoryId, year = null) => {
             JOIN goals g ON p.player_id = g.player_id
                 AND (g.is_own_goal = FALSE OR g.is_own_goal IS NULL)
             JOIN matches m ON g.match_id = m.match_id
+            JOIN rounds r ON r.round_id = m.round_id
             JOIN player_teams pt ON pt.player_id = p.player_id
                 AND pt.year = m.year
                 AND pt.team_id IN (
                     SELECT mt.team_id FROM match_teams mt WHERE mt.match_id = g.match_id
                 )
             JOIN teams t ON t.team_id = pt.team_id
+            LEFT JOIN team_seasons ts ON ts.team_id = t.team_id AND ts.year = m.year
             ${tiebreakJoin}
             WHERE m.category_id = $1
                 AND (p.is_dummy_player = FALSE OR p.is_dummy_player IS NULL)
+                AND r.round_name NOT ILIKE 'pretkolo%'
                 ${yearFilter}
-            GROUP BY p.player_id, p.first_name, p.last_name, t.team_name, pt.team_id${tiebreakGroup}
+            GROUP BY p.player_id, p.first_name, p.last_name, ts.team_name, t.team_name, pt.team_id${tiebreakGroup}
             ${orderBy}`,
             params
         );
@@ -158,14 +161,17 @@ exports.getTopScorers = async () => {
     try {
         const result = await pool.query(
             `
-            SELECT 
+            SELECT
                 p.player_id,
                 p.first_name,
                 p.last_name,
                 COUNT(g.goal_id) AS goals
             FROM players p
             JOIN goals g ON p.player_id = g.player_id
+            JOIN matches m ON m.match_id = g.match_id
+            JOIN rounds r ON r.round_id = m.round_id
             WHERE p.first_name NOT ILIKE '%autogol%'
+                AND r.round_name NOT ILIKE 'pretkolo%'
             GROUP BY p.player_id, p.first_name, p.last_name
             ORDER BY goals DESC
             LIMIT 10;
