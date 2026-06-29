@@ -15,7 +15,7 @@ exports.addPlayerToMatch = async (matchId, playerId) => {
 exports.getPlayersByMatch = async (matchId) => {
   const result = await pool.query(
     `
-    SELECT mp.match_player_id, p.player_id, p.first_name, p.last_name, pt.team_id, t.team_name
+    SELECT mp.match_player_id, p.player_id, p.first_name, p.last_name, p.birth_date, pt.team_id, t.team_name
     FROM match_players mp
     JOIN players p ON mp.player_id = p.player_id
     JOIN matches m ON m.match_id = mp.match_id
