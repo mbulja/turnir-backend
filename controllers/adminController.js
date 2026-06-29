@@ -938,13 +938,13 @@ exports.getNews = async (req, res) => {
 // Add news - Fixed to pass parameters correctly
 exports.addNews = async (req, res) => {
   try {
-    const { title, content, description, author, image, year } = req.body;
+    const { title, content, description, author, image, year, show_in_slideshow } = req.body;
 
     if (!title || !content || !author) {
       return res.status(400).json({ error: 'Naslov, sadržaj i autor su obavezni.' });
     }
 
-    const newNews = await News.addNews(title, content, description || '', image || '', author, year || null);
+    const newNews = await News.addNews(title, content, description || '', image || '', author, year || null, show_in_slideshow !== false);
     res.status(201).json({ message: 'Vijest uspješno dodana.', news: newNews });
   } catch (err) {
     console.error('Error in addNews:', err);
@@ -956,12 +956,12 @@ exports.addNews = async (req, res) => {
 // Update news
 exports.updateNews = async (req, res) => {
   const newsId = req.params.id;
-  const { title, content, description, author, image } = req.body;
+  const { title, content, description, author, image, show_in_slideshow } = req.body;
   if (!title || !content || !author) {
     return res.status(400).json({ error: 'Naslov, sadržaj i autor su obavezni.' });
   }
   try {
-    const updated = await News.updateNews(newsId, { title, content, description, author, image });
+    const updated = await News.updateNews(newsId, { title, content, description, author, image, show_in_slideshow });
     if (!updated) return res.status(404).json({ error: 'Vijest nije pronađena.' });
     res.json({ message: 'Vijest ažurirana.', news: updated });
   } catch (err) {

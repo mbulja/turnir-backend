@@ -113,14 +113,14 @@ exports.getAllNews = async (year = null) => {
 };
 
 // Add news
-exports.addNews = async (title, content, description, image, author, year = null) => {
+exports.addNews = async (title, content, description, image, author, year = null, showInSlideshow = true) => {
   try {
     const query = `
-      INSERT INTO news (title, content, description, image, author, date, year)
-      VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6)
+      INSERT INTO news (title, content, description, image, author, date, year, show_in_slideshow)
+      VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, $6, $7)
       RETURNING *
     `;
-    const values = [title, content, description || '', image || '', author, year];
+    const values = [title, content, description || '', image || '', author, year, showInSlideshow];
     const result = await pool.query(query, values);
     return result.rows[0];
   } catch (err) {
@@ -174,15 +174,16 @@ exports.deleteNews = async (newsId) => {
 };
 
 // Update news
-exports.updateNews = async (newsId, { title, content, description, author, image }) => {
+exports.updateNews = async (newsId, { title, content, description, author, image, show_in_slideshow }) => {
   try {
     const query = `
       UPDATE news
-      SET title = $1, content = $2, description = $3, author = $4, image = COALESCE($5, image)
-      WHERE id = $6
+      SET title = $1, content = $2, description = $3, author = $4, image = COALESCE($5, image),
+          show_in_slideshow = $6
+      WHERE id = $7
       RETURNING *
     `;
-    const result = await pool.query(query, [title, content, description || '', author, image || null, newsId]);
+    const result = await pool.query(query, [title, content, description || '', author, image || null, show_in_slideshow !== false, newsId]);
     return result.rows[0] || null;
   } catch (err) {
     console.error('Error updating news:', err);
