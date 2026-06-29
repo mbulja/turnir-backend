@@ -192,12 +192,22 @@ exports.getPlayerCareer = async (playerId) => {
       m.year,
       r.round_name,
       COALESCE(ts.team_name, t_our.team_name) AS our_team_name,
-      opp_t.team_name AS opponent_name,
+      COALESCE(ts_opp.team_name, opp_t.team_name) AS opponent_name,
       mt_our.score AS our_score,
       opp_mt.score AS opponent_score,
+      CASE WHEN mt_our.team_order = 0 THEN m.penalty_home ELSE m.penalty_away END AS our_penalty_score,
+      CASE WHEN mt_our.team_order = 0 THEN m.penalty_away ELSE m.penalty_home END AS opponent_penalty_score,
       CASE
+        WHEN m.penalty_home IS NOT NULL AND m.penalty_away IS NOT NULL THEN
+          CASE
+            WHEN (mt_our.team_order = 0 AND m.penalty_home > m.penalty_away)
+              OR (mt_our.team_order = 1 AND m.penalty_away > m.penalty_home)
+            THEN 'win'
+            ELSE 'loss'
+          END
         WHEN mt_our.winner_yn THEN 'win'
-        WHEN mt_our.score IS NULL THEN 'unknown'
+        WHEN mt_our.score IS NULL OR opp_mt.score IS NULL THEN 'unknown'
+        WHEN mt_our.score = opp_mt.score THEN 'draw'
         ELSE 'loss'
       END AS result_status
     FROM match_players mp
@@ -210,6 +220,7 @@ exports.getPlayerCareer = async (playerId) => {
     LEFT JOIN team_seasons ts ON t_our.team_id = ts.team_id AND ts.year = m.year
     LEFT JOIN match_teams opp_mt ON m.match_id = opp_mt.match_id AND opp_mt.team_id != mt_our.team_id
     LEFT JOIN teams opp_t ON opp_mt.team_id = opp_t.team_id
+    LEFT JOIN team_seasons ts_opp ON opp_t.team_id = ts_opp.team_id AND ts_opp.year = m.year
     JOIN rounds r ON m.round_id = r.round_id
     WHERE mp.player_id = $1 AND m.status = 'odigrano'
     ORDER BY m.year DESC, m.match_date DESC

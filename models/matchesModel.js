@@ -594,18 +594,29 @@ exports.getPlayedMatchesForTeam = async (teamId, year = null) => {
       m.match_time,
       r.round_name,
       mt.score AS team_score,
+      CASE WHEN mt.team_order = 0 THEN m.penalty_home ELSE m.penalty_away END AS team_penalty_score,
+      CASE WHEN mt.team_order = 0 THEN m.penalty_away ELSE m.penalty_home END AS opponent_penalty_score,
       CASE
+        WHEN m.penalty_home IS NOT NULL AND m.penalty_away IS NOT NULL THEN
+          CASE
+            WHEN (mt.team_order = 0 AND m.penalty_home > m.penalty_away)
+              OR (mt.team_order = 1 AND m.penalty_away > m.penalty_home)
+            THEN 'win'
+            ELSE 'loss'
+          END
         WHEN mt.winner_yn THEN 'win'
-        WHEN mt.score IS NULL THEN 'unknown'
+        WHEN mt.score IS NULL OR opp_mt.score IS NULL THEN 'unknown'
+        WHEN mt.score = opp_mt.score THEN 'draw'
         ELSE 'loss'
       END AS result_status,
-      opp_t.team_name AS opponent_name,
+      COALESCE(ts_opp.team_name, opp_t.team_name) AS opponent_name,
       opp_mt.score AS opponent_score
     FROM matches m
     JOIN match_teams mt ON m.match_id = mt.match_id AND mt.team_id = $1
     JOIN rounds r ON m.round_id = r.round_id
     LEFT JOIN match_teams opp_mt ON m.match_id = opp_mt.match_id AND opp_mt.team_id != $1
     LEFT JOIN teams opp_t ON opp_mt.team_id = opp_t.team_id
+    LEFT JOIN team_seasons ts_opp ON ts_opp.team_id = opp_t.team_id AND ts_opp.year = m.year
     WHERE m.status = 'odigrano' ${yearFilter}
     ORDER BY m.match_date DESC, m.match_time DESC
   `, params);

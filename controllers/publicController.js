@@ -506,13 +506,17 @@ exports.getGoalsByMatch = async (req, res) => {
           WHEN g.is_own_goal = true THEN 'Autogol'
           ELSE p.first_name || ' ' || p.last_name
         END as player_name,
-        CASE 
-          WHEN g.is_own_goal = true THEN 
+        CASE
+          WHEN g.is_own_goal = true THEN
             (SELECT team_name FROM teams WHERE team_id = g.team_id)
-          ELSE 
-            (SELECT team_name FROM teams t 
-             JOIN player_teams pt ON t.team_id = pt.team_id 
-             WHERE pt.player_id = g.player_id)
+          ELSE
+            (SELECT t.team_name FROM teams t
+             JOIN player_teams pt ON t.team_id = pt.team_id
+             JOIN matches m ON m.match_id = g.match_id
+             WHERE pt.player_id = g.player_id
+               AND pt.year = m.year
+               AND pt.team_id IN (SELECT mt.team_id FROM match_teams mt WHERE mt.match_id = g.match_id)
+             LIMIT 1)
         END as team_name
       FROM goals g
       LEFT JOIN players p ON g.player_id = p.player_id
