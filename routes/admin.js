@@ -71,6 +71,8 @@ router.get('/bracket-slots', authenticateAdmin, adminController.getBracketSlots)
 router.get('/bracket-slots/unassigned-matches', authenticateAdmin, adminController.getUnassignedMatches);
 router.post('/bracket-slots/sync', authenticateAdmin, adminController.syncBracket);
 router.post('/bracket-slots/assign-team', authenticateAdmin, adminController.assignTeamToSlot);
+router.post('/bracket-slots/clear-match', authenticateAdmin, adminController.clearMatchFromCell);
+router.post('/bracket-slots/clear-team', authenticateAdmin, adminController.clearTeamFromSlot);
 router.post('/bracket-slots/toggle-bye', authenticateAdmin, adminController.toggleByeCell);
 router.post('/bracket-slots/slot-walkover', authenticateAdmin, adminController.slotWalkover);
 router.post('/bracket-slots/link-prelim', authenticateAdmin, adminController.linkPrelimCell);

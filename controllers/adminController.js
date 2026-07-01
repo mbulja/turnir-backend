@@ -1576,6 +1576,28 @@ exports.toggleByeCell = async (req, res) => {
   }
 };
 
+exports.clearMatchFromCell = async (req, res) => {
+  const { slot_id } = req.body;
+  if (!slot_id) return res.status(400).json({ error: 'slot_id je obavezan.' });
+  try {
+    await Bracket.clearMatchFromCell(slot_id);
+    res.json({ message: 'Utakmica uklonjena iz ćelije.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
+exports.clearTeamFromSlot = async (req, res) => {
+  const { slot_id } = req.body;
+  if (!slot_id) return res.status(400).json({ error: 'slot_id je obavezan.' });
+  try {
+    await Bracket.clearTeamFromSlot(slot_id);
+    res.json({ message: 'Ekipa uklonjena iz slota.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Greška: ' + err.message });
+  }
+};
+
 // Assign a single team directly to a bracket slot (for bye teams or direct entries)
 exports.assignTeamToSlot = async (req, res) => {
   const { slot_id, team_id } = req.body;

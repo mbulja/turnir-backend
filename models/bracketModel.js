@@ -433,6 +433,40 @@ exports.assignMatchToCell = async (slotIdA, matchId) => {
   }
 };
 
+/** Clears match + teams from both slots of a cell so it can be reassigned. */
+exports.clearMatchFromCell = async (slotIdA) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const slotInfo = await client.query(
+      `SELECT round_number, position, tournament_year, category_id FROM bracket_slots WHERE slot_id=$1`,
+      [slotIdA]
+    );
+    if (!slotInfo.rows.length) throw new Error('Slot nije pronađen.');
+    const { round_number, position, tournament_year, category_id } = slotInfo.rows[0];
+    await client.query(
+      `UPDATE bracket_slots SET match_id=NULL, team_id=NULL, status='empty'
+       WHERE tournament_year=$1 AND category_id=$2 AND round_number=$3 AND position=$4`,
+      [tournament_year, category_id, round_number, position]
+    );
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+/** Clears team from a single slot so it can be reassigned to a different team. */
+exports.clearTeamFromSlot = async (slotId) => {
+  const result = await pool.query(
+    `UPDATE bracket_slots SET team_id=NULL, status='empty' WHERE slot_id=$1 RETURNING *`,
+    [slotId]
+  );
+  return result.rows[0];
+};
+
 /**
  * Assigns a team directly to a single slot (no match needed).
  *
