@@ -606,6 +606,7 @@ exports.getPlayedMatchesForTeam = async (teamId, year = null) => {
           END
         WHEN mt.winner_yn THEN 'win'
         WHEN mt.score IS NULL OR opp_mt.score IS NULL THEN 'unknown'
+        WHEN mt.score > opp_mt.score THEN 'win'
         WHEN mt.score = opp_mt.score THEN 'draw'
         ELSE 'loss'
       END AS result_status,
