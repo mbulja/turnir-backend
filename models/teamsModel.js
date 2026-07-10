@@ -189,14 +189,21 @@ exports.updateTeam = async (teamId, teamName, categoryId, year, teamPhoto, teamL
     let teamRow;
     if (year) {
       // Season-specific: write name, category, photo and leader to team_seasons for this year only
+      // $3 = '' → explicitly remove photo (set NULL)
+      // $3 = NULL → no change, keep existing photo
+      // $3 = '/path/...' → update to new photo
       await client.query(
         `UPDATE team_seasons
          SET team_name  = $1,
              category_id = $2,
-             team_photo  = CASE WHEN $3::text IS NOT NULL THEN $3::text ELSE team_photo END,
+             team_photo  = CASE
+               WHEN $3::text = '' THEN NULL
+               WHEN $3::text IS NULL THEN team_photo
+               ELSE $3::text
+             END,
              team_leader_name = $6
          WHERE team_id = $4 AND year = $5`,
-        [teamName, categoryId, teamPhoto || null, teamId, year, teamLeaderName || null]
+        [teamName, categoryId, teamPhoto ?? null, teamId, year, teamLeaderName || null]
       );
       const r = await client.query('SELECT * FROM teams WHERE team_id = $1', [teamId]);
       teamRow = r.rows[0];
