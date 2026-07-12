@@ -47,18 +47,48 @@ async function autoCreateMatchForSlots(client, tournamentYear, categoryId, targe
   const totalRounds = totalRoundsRes.rows[0]?.total ?? targetRound;
   const fromEnd = totalRounds - targetRound;
 
-  let namePattern;
-  if (fromEnd === 0) namePattern = '%inale%';
-  else if (fromEnd === 1) namePattern = '%olufinale%';
-  else if (fromEnd === 2) namePattern = '%etvrtfinale%';
-  else if (fromEnd === 3) namePattern = '%smina%';
-  else namePattern = `%${Math.pow(2, fromEnd)}%`;
+  // Detect if round 1 is a pretkolo (expansion) round:
+  // expansion = round 2 has more slots than round 1 (pretkolo feeds into a larger main bracket)
+  let isExpansionRound = false;
+  if (targetRound === 1) {
+    const cntRes = await client.query(
+      `SELECT
+        (SELECT COUNT(*) FROM bracket_slots WHERE tournament_year=$1 AND category_id=$2 AND round_number=2) AS r2,
+        (SELECT COUNT(*) FROM bracket_slots WHERE tournament_year=$1 AND category_id=$2 AND round_number=1) AS r1`,
+      [tournamentYear, categoryId]
+    );
+    isExpansionRound = parseInt(cntRes.rows[0]?.r2 ?? 0) > parseInt(cntRes.rows[0]?.r1 ?? 0);
+  }
 
-  const roundRes = await client.query(
-    `SELECT round_id FROM rounds WHERE LOWER(round_name) LIKE LOWER($1) LIMIT 1`,
-    [namePattern]
-  );
-  const roundId = roundRes.rows[0]?.round_id ?? 1;
+  let roundId = 1;
+  if (isExpansionRound) {
+    // Try "Pretkolo" then "Prvo kolo" then "Kvalifikacije" — whatever the organiser named it
+    const prelPatterns = ['%etk%', '%rvo kolo%', '%rvo%', '%ualif%'];
+    for (const pat of prelPatterns) {
+      const r = await client.query(
+        `SELECT round_id FROM rounds WHERE LOWER(round_name) LIKE LOWER($1) LIMIT 1`, [pat]
+      );
+      if (r.rows.length) { roundId = r.rows[0].round_id; break; }
+    }
+  } else {
+    // Each entry: primary pattern, then Croatian-word fallbacks.
+    // "Šesnaestina finala" doesn't contain "16", so %esnaest% is needed as fallback.
+    const patternsByFromEnd = {
+      0: ['%inale%'],
+      1: ['%olufinale%'],
+      2: ['%etvrtfinale%'],
+      3: ['%smina%'],
+      4: ['%16%', '%esnaest%'],   // šesnaestina / 1/16
+      5: ['%32%', '%etrdes%'],    // 1/32 (rare)
+    };
+    const patterns = patternsByFromEnd[fromEnd] ?? [`%${Math.pow(2, fromEnd)}%`];
+    for (const pat of patterns) {
+      const r = await client.query(
+        `SELECT round_id FROM rounds WHERE LOWER(round_name) LIKE LOWER($1) LIMIT 1`, [pat]
+      );
+      if (r.rows.length) { roundId = r.rows[0].round_id; break; }
+    }
+  }
 
   const homeTeamId = slotA.slot_id < slotB.slot_id ? slotA.team_id : slotB.team_id;
   const awayTeamId = slotA.slot_id < slotB.slot_id ? slotB.team_id : slotA.team_id;
