@@ -67,6 +67,11 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 dotenv.config();
 
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET environment variable is not set. Refusing to start.');
+  process.exit(1);
+}
+
 const app = express();
 
 const publicRoutes = require('./routes/public');

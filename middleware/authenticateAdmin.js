@@ -1,6 +1,6 @@
  // middleware/authenticateAdmin.js
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 const authenticateAdmin = (req, res, next) => {
   const authHeader = req.headers['authorization'];

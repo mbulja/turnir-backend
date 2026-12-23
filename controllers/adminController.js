@@ -68,7 +68,7 @@ const upload = multer({
 
 
 
-const JWT_SECRET = process.env.JWT_SECRET || 'tajni_kljuc_za_potpis';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 const Matches = require('../models/matchesModel');
 const Goals = require('../models/goalsModel');
